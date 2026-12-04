@@ -327,12 +327,19 @@ function picEl(id, emoji, size = "") {
   }
   wrap.append(h("span", { class: "emoji" }, emoji || ""));
   const dev = id && imgs["img:" + id], entry = id && imgFiles[id];
-  const src = dev || (typeof entry === "string" && /^https?:\/\//i.test(entry)
-    ? entry
-    : entry ? `assets/images/vocab/${id}.${entry}` : null);
-  if (src) {
-    const im = h("img", { alt: "", loading: "lazy", decoding: "async", src });
-    im.onerror = () => { im.remove(); wrap.classList.add("image-missing"); };
+  const remote = typeof entry === "string" && /^https?:\/\//i.test(entry);
+  const candidates = dev ? [dev] : remote ? [entry] : entry
+    ? [`assets/images/vocab/${id}.${entry}`, ...["webp", "png", "jpg", "jpeg"].filter(ext => ext !== entry).map(ext => `assets/images/vocab/${id}.${ext}`)]
+    : ["webp", "png", "jpg", "jpeg"].map(ext => `assets/images/vocab/${id}.${ext}`);
+  if (candidates.length) {
+    const im = h("img", { alt: "", loading: "lazy", decoding: "async" });
+    let candidate = 0;
+    im.onerror = () => {
+      candidate += 1;
+      if (candidate < candidates.length) im.src = candidates[candidate];
+      else { im.remove(); wrap.classList.add("image-missing"); }
+    };
+    im.src = candidates[0];
     wrap.append(im);
   }
   return wrap;
