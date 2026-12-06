@@ -1,7 +1,9 @@
 // Online course screens: sign in / sign up, course dashboard, lesson player, assessment player.
 // Built with the same safe DOM builder as the rest of the app (text only, never innerHTML).
-import { api, signIn, signUp, signOut, resetPassword, currentSession, CloudError } from "./cloud.js";
-import { levelPct, nextOpenItem, siblings, formatStudyTime, secondsLeft, optionLabel, isArabicText, mmss } from "./online-logic.js";
+import { api, signIn, signUp, signOut, resetPassword, currentSession, getMe, CloudError } from "./cloud.js";
+import { initAdmin } from "./online-admin.js";
+import { isStaff } from "./online-admin-logic.js";
+import { levelPct, nextOpenItem, siblings, formatStudyTime, secondsLeft, optionLabel, isArabicText, mmss, fill } from "./online-logic.js";
 
 export function initOnline(env) {
   const { h, btn, ar, bar, t, loc, shell, go, flash, langToggle } = env;
@@ -60,6 +62,10 @@ export function initOnline(env) {
     if (!currentSession()) return go("onlineLogin", { mode: "signin" });
     const n = ++seq; loading("onlineHome");
     try {
+      // Staff (admin, teacher, content editor) get the admin screens; learners get their course.
+      const me = await getMe().catch(() => null);
+      if (!mine("onlineHome", n)) return;
+      if (me && isStaff(me.role)) return go("onlineAdmin");
       const s = await api("status");
       if (!mine("onlineHome", n)) return;
       if (!s.access.allowed) return shell([accountBar(), h("h1", {}, t("on.noAccess")), h("p", { class: "note" }, s.access.reason || "")]);
@@ -89,7 +95,7 @@ export function initOnline(env) {
     const wrap = h("div", { class: "card" });
     const draw = picked => {
       const right = picked === q.answer;
-      wrap.replaceChildren(h("small", { class: "muted" }, t("on.question", { n: i + 1 })), q.promptAr ? h("div", {}, ar(q.promptAr, "big")) : null, loc(q.prompt) ? h("p", {}, loc(q.prompt)) : null,
+      fill(wrap, h("small", { class: "muted" }, t("on.question", { n: i + 1 })), q.promptAr ? h("div", {}, ar(q.promptAr, "big")) : null, loc(q.prompt) ? h("p", {}, loc(q.prompt)) : null,
         h("div", { class: "opts" }, (q.options || []).map((o, k) => { const { text: tx, isAr } = optionLabel(o, loc);
           return h("button", { type: "button", disabled: picked !== null, class: picked === null ? "" : k === q.answer ? "ok" : k === picked ? "no" : "", onclick: () => draw(k) }, isAr ? ar(tx) : tx); })),
         picked === null ? null : h("p", { role: "status", class: "note" }, h("strong", {}, t(right ? "on.correct" : "on.notQuite")), " ", loc(q.explanation || ""), " ", right ? null : btn(t("on.tryAgain"), () => draw(null))));
@@ -109,7 +115,7 @@ export function initOnline(env) {
       const drawAction = () => {
         const left = done ? 0 : secondsLeft(res.minSeconds, res.startedMs, Date.now() + offset);
         const nextItem = nav.next;
-        action.replaceChildren(
+        fill(action, 
           !done ? h("button", { type: "button", class: "gold", disabled: left > 0, onclick: finish }, left > 0 ? t("on.markIn", { n: left }) : t("on.markComplete")) : h("span", { class: "badge" }, t("on.lessonDone")),
           done && nextItem ? btn(t("next") + " →", () => go("onlineLesson", { levelId, itemId: nextItem.id }), "primary") : null,
           done && !nextItem ? btn(t("on.toCourse"), () => go("onlineHome"), "primary") : null);
@@ -159,14 +165,14 @@ export function initOnline(env) {
     } else if (q.type === "ordering") {
       const seqIds = (answers[q.id] = []);
       const draw = () => { const used = new Set(seqIds);
-        body.replaceChildren(h("div", { class: "row", style: "min-height:56px;border:2px dashed var(--line);border-radius:14px;padding:.4rem" }, seqIds.map(id => { const tk = q.tokens.find(x => x.id === id); return btn(loc(tk.text), () => { seqIds.splice(seqIds.indexOf(id), 1); draw(); }, "gold"); })),
+        fill(body, h("div", { class: "row", style: "min-height:56px;border:2px dashed var(--line);border-radius:14px;padding:.4rem" }, seqIds.map(id => { const tk = q.tokens.find(x => x.id === id); return btn(loc(tk.text), () => { seqIds.splice(seqIds.indexOf(id), 1); draw(); }, "gold"); })),
           h("div", { class: "row", style: "margin-top:.5rem" }, q.tokens.filter(tk => !used.has(tk.id)).map(tk => btn(loc(tk.text), () => { seqIds.push(tk.id); draw(); })), seqIds.length ? btn(t("on.clear"), () => { seqIds.length = 0; draw(); }) : null)); };
       body = h("div", {}); draw();
     } else {
       body = [h("textarea", { rows: 5, maxlength: q.maxLength || 2000, dir: "auto", "aria-label": t("on.typeHere"), oninput: e => { answers[q.id] = e.target.value; } }),
         q.type === "speaking" ? h("p", { class: "note" }, t("on.speakNote")) : null];
     }
-    box.append(...head.filter(Boolean), ...[].concat(body)); return box;
+    box.append(...head.filter(Boolean), ...[].concat(body).filter(Boolean)); return box;
   }
   async function onlineQuiz() {
     if (!currentSession()) return go("onlineLogin", { mode: "signin" });
@@ -205,5 +211,5 @@ export function initOnline(env) {
       h("div", { class: "row" }, !res.passed && !res.pendingReview ? btn(t("on.tryAgain"), () => go("onlineQuiz", { assessmentId: start.assessmentId || env.ctx().assessmentId }), "gold") : null, btn(t("on.toCourse"), () => go("onlineHome"), "primary"))]);
   }
 
-  return { onlineLogin, onlineHome, onlineLesson, onlineQuiz };
+  return { onlineLogin, onlineHome, onlineLesson, onlineQuiz, ...initAdmin(env) };
 }

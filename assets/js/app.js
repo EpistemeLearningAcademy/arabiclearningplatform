@@ -634,12 +634,12 @@ function applySize() { document.body.classList.remove("size-l", "size-xl"); cons
 // ---------- Router ----------
 // Online course (Supabase). Hidden until js/config.js is filled in, so the offline app is unchanged by default.
 let onlineViews = null;
-const getOnline = () => (onlineViews ||= initOnline({ h, btn, ar, bar, t, loc, shell, go, flash, langToggle, view: () => view, ctx: () => ctx, hasProfile: () => !!P }));
+const getOnline = () => (onlineViews ||= initOnline({ h, btn, ar, bar, t, loc, shell, go, flash, langToggle, lessons: () => lessons, view: () => view, ctx: () => ctx, hasProfile: () => !!P }));
 const onlineButton = cls => (cloudEnabled() ? btn("☁ " + t("on.title"), () => go(currentSession() ? "onlineHome" : "onlineLogin", { mode: "signin" }), cls) : null);
 
 function render() {
   const views = { ...getOnline(), pin: pinView, admin: adminView, copy: copyView, prompt: promptView, centre: centreView, centreLearner: centreLearnerView, report: reportView, certs: certsView, cert: certView, trace: traceView, writing: writingView, builder: builderView, listening: listeningView, library: libraryView, passage: passageView, lesson: lessonView, alphabet: alphabetView, letter: letterView, profiles: () => profilesView(ctx.creating), home: homeView, theme: themeView, quiz: quizView, result: resultView, dashboard: dashView, settings: settingsView };
-  if (!P && !["profiles", "centre", "centreLearner", "report", "pin", "admin", "cert", "onlineLogin", "onlineHome", "onlineLesson", "onlineQuiz"].includes(view)) view = "profiles";
+  if (!P && !["profiles", "centre", "centreLearner", "report", "pin", "admin", "cert", "onlineLogin", "onlineHome", "onlineLesson", "onlineQuiz", "onlineAdmin"].includes(view)) view = "profiles";
   views[view]();
 }
 

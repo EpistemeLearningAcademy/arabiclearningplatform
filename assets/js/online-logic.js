@@ -62,3 +62,6 @@ export function optionLabel(o, loc) {
 }
 
 export const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return [Math.floor(s / 60), String(s % 60).padStart(2, "0")]; };
+
+/** Replaces a node's children. Flattens lists and drops null/false (the browser's own replaceChildren would print them as text). */
+export const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(c => c != null && c !== false));

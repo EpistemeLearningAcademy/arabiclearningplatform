@@ -11,6 +11,7 @@ let session = null;
 try { session = JSON.parse(localStorage.getItem(KEY) || "null"); } catch { session = null; }
 const keep = s => { session = s; try { s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); } catch { /* private mode: login lasts until reload */ } };
 export const currentSession = () => session;
+let meCache = null;
 const base = () => CLOUD.url.replace(/\/+$/, "");
 const headers = token => ({ "Content-Type": "application/json", apikey: CLOUD.anonKey, Authorization: "Bearer " + (token || CLOUD.anonKey) });
 
@@ -42,7 +43,7 @@ export async function signUp(email, password, fullName) {
 }
 export async function resetPassword(email) { const { ok, data } = await post(`${base()}/auth/v1/recover`, { email }); if (!ok) fail(data); }
 export async function signOut() {
-  const s = session; keep(null);
+  const s = session; keep(null); meCache = null;
   if (s) { try { await post(`${base()}/auth/v1/logout`, {}, s.access); } catch { /* already signed out locally */ } }
 }
 async function refresh() {
@@ -61,4 +62,29 @@ export async function api(action, body = {}) {
   if (res.status === 401) { token = await refresh(); res = await post(url, { ...body, action }, token); }
   if (!res.ok) throw new CloudError(res.data.error || "Request failed.", "server");
   return res.data;
+}
+
+// ---------------------------------------------------------------- database access with the learner's own login (protected by row level security)
+/** Calls Supabase's table API as the signed-in person. Staff-only tables simply return nothing or an error for everyone else. */
+export async function rest(path, { method = "GET", body, prefer = "" } = {}) {
+  const url = `${base()}/rest/v1/${path}`;
+  const run = async token => {
+    let r;
+    try { r = await fetch(url, { method, headers: { ...headers(token), ...(prefer ? { Prefer: prefer } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }); }
+    catch { throw new CloudError("network", "network"); }
+    const data = r.status === 204 ? null : await r.json().catch(() => null);
+    return { ok: r.ok, status: r.status, data };
+  };
+  let res = await run(await freshToken());
+  if (res.status === 401) res = await run(await refresh());
+  if (!res.ok) throw new CloudError((res.data && (res.data.message || res.data.hint)) || "Request failed.", res.status === 403 || (res.data && res.data.code === "42501") ? "denied" : "server");
+  return res.data;
+}
+/** The signed-in person's own profile {id, full_name, email, role, class_id, active}. Cached until sign-out. */
+export async function getMe(force = false) {
+  if (meCache && !force && meCache.token === (session && session.access ? session.email : "")) return meCache.me;
+  const s = session; if (!s) throw new CloudError("signin", "signin");
+  const rows = await rest("profiles?select=id,full_name,email,role,class_id,active&limit=1");
+  const me = rows && rows[0] ? rows[0] : null;
+  meCache = { token: s.email, me }; return me;
 }
