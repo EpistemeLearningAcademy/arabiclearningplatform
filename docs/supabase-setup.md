@@ -43,14 +43,22 @@ Edge Functions > Create function named exactly `arabic`. Add two files: `index.t
 With the CLI instead: `supabase functions deploy arabic --no-verify-jwt`.
 Optional secret `ALLOWED_ORIGINS` (default is the Arabic site address).
 
-## 7. Test it
+## 7. Connect the app
+Open `assets/js/config.js` and fill in the two values from step 1:
+```js
+export const CLOUD = { url: "https://YOUR-PROJECT.supabase.co", anonKey: "YOUR-ANON-PUBLIC-KEY" };
+```
+The "☁ Online course" button then appears on the learner screen and the home screen. While the values are empty, the app behaves exactly as before.
+After uploading, reload the site twice so the new offline cache version (kalimati-v2-23) installs.
+
+## 8. Test it
 Run the unit tests (needs Node 22+): `npm test`. These check unlocking, pass marks, retries, Arabic answer matching and the access policy.
 Live check with the demo course (replace the three values):
 ```bash
 TOKEN=$(curl -s "$URL/auth/v1/token?grant_type=password" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"email":"E","password":"P"}' | jq -r .access_token)
 curl -s "$URL/functions/v1/arabic" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"action":"status"}'
 ```
-Expected: demo level 1 lesson 1 `open`, everything after it `locked`, level 2 locked. Asking for `get-lesson` on demo-les-2 first must fail with "Complete the earlier lessons first."
+Or simply use the app: ☁ Online course > Create account > sign in. Expected: demo level 1 lesson 1 `open`, everything after it `locked`, level 2 locked. Asking for `get-lesson` on demo-les-2 first must fail with "Complete the earlier lessons first."
 
 ## Not verified yet
 The SQL has **not been run** (no Postgres where it was written) and the function has not run against a live Supabase project; it type-checks and its rules engine passes 32 tests. Run step 7 and send me any error text.
