@@ -66,6 +66,7 @@ The SQL has **not been run** (no Postgres where it was written) and the function
 
 ## Using the admin screens (after step 4 made you an admin)
 Sign in through ☁ Online course. Staff accounts open the admin screens instead of the learner course.
+- **Quizzes** (admin, content editor): build quizzes with these question types: multiple choice (one or several correct), true/false, typed answer (spelling, translation, fill the gap; list every accepted spelling), matching, put in order (sentence building), writing and speaking (teacher marks). Set the pass mark, attempts, wait time, time limit and when answers are shown. Use Preview to see what learners see, then Save. Attach the quiz to a level as the **final assessment** (must pass to finish the level), a required step, or an optional practice. A quiz is hidden from learners until it is Published AND attached.
 - **Import** (admin, content editor): loads the app's built-in lessons into the online course. New lessons are added UNPUBLISHED. Safe to run again.
 - **Content**: publish a level and its lessons. Nothing reaches learners until both are published. Lessons still marked "unreviewed" show a warning; have an Arabic teacher check them first.
 - **Access** (admin, teacher): switch the online course on or off, choose Restricted / Enrolment / Free, and approve students or whole classes. Revoke or restore at any time.
