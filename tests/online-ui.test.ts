@@ -15,7 +15,8 @@ class El {
   addEventListener(e: string, f: Function) { (this.listeners[e] ||= []).push(f); }
   set textContent(v: string) { this._text = v; this.children = []; } get textContent() { return this._text; }
   querySelectorAll(sel: string) { return find(this, n => n.tag === sel); }
-  click() { for (const f of this.listeners.click || []) f({ currentTarget: this, target: this }); }
+  click() { this.fire('click'); }
+  fire(type: string) { for (const f of this.listeners[type] || []) f({ currentTarget: this, target: this }); }
 }
 const find = (n: any, pred: (e: El) => boolean, out: El[] = []): El[] => { if (n && n.tag) { if (pred(n)) out.push(n); n.children.forEach((c: any) => find(c, pred, out)); } return out; };
 const text = (n: any): string => (n == null ? '' : n.text !== undefined ? n.text : (n._text || '') + (n.children || []).map(text).join(' '));
@@ -24,7 +25,7 @@ const store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; }, removeItem: (k: string) => { delete store[k]; } };
 
 // ---- pretend Supabase
-const calls: string[] = []; const restCalls: string[] = []; let failNext = ''; let role = 'student';
+const calls: string[] = []; const restCalls: string[] = []; const sent: { call: string; body: any }[] = []; let failNext = ''; let role = 'student';
 const status = () => ({ access: { allowed: true, reason: null }, currentLevelId: 'a1', progress: { lessonsCompleted: 0, activitiesCompleted: 0, secondsTotal: 0, streak: { last: '', count: 0 } },
   levels: [{ id: 'a1', order: 1, title: 'Level One', allowed: true, unlocked: true, complete: false, items: [
     { id: 'l1', type: 'lesson', title: 'First lesson', mandatory: true, assessmentId: null, state: 'open', attempts: 0, bestPct: null, passed: false },
@@ -36,7 +37,11 @@ const status = () => ({ access: { allowed: true, reason: null }, currentLevelId:
   if (url.includes('grant_type=password')) return body.password === 'goodpassword' ? reply(200, { access_token: 'A', refresh_token: 'R', expires_in: 3600, user: { email: body.email } }) : reply(400, { error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
   if (url.includes('/auth/v1/logout')) return reply(204, {});
   if (url.includes('/rest/v1/')) {
-    const path = url.split('/rest/v1/')[1]!; restCalls.push((init.method || 'GET') + ' ' + path.split('?')[0]);
+    const path = url.split('/rest/v1/')[1]!; restCalls.push((init.method || 'GET') + ' ' + path.split('?')[0]); sent.push({ call: (init.method || 'GET') + ' ' + path.split('?')[0], body });
+    if (path.startsWith('attempts')) return reply(200, []);
+    if (path.startsWith('assessment_keys?') && (init.method || 'GET') === 'GET') return reply(200, [{ answers: { q1: { correct: 'a', explanation: 'Book.' } } }]);
+    if (path.startsWith('assessments?id=eq.qz1')) return reply(200, [{ id: 'qz1', title: 'Vowels quiz', pass_mark: 80, max_attempts: 3, cooldown_minutes: 0, time_limit_sec: 0, reveal: 'after_pass', published: false, questions: [{ id: 'q1', type: 'mcq', prompt: 'What is kitab?', marks: 1, options: [{ id: 'a', text: 'book' }, { id: 'b', text: 'door' }] }] }]);
+    if (path.startsWith('assessments?select')) return reply(200, [{ id: 'qz1', title: 'Vowels quiz', published: false, pass_mark: 80, questions: [{ id: 'q1' }] }]);
     if (path.startsWith('profiles?select=id,full_name,email,role,class_id,active&limit=1')) return reply(200, [{ id: 'u1', full_name: 'Me', email: 'a@b.co', role, class_id: null, active: true }]);
     if (path.startsWith('profiles?')) return reply(200, [{ id: 's1', full_name: 'Amina Yusuf', email: 'amina@x.co', role: 'student', class_id: 'jss-1', active: true }]);
     if (path.startsWith('app_settings')) return reply(200, [{ value: { enabled: false, mode: 'restricted' } }]);
@@ -150,6 +155,44 @@ describe('admin screens', () => {
     find(screen, n => n.tag === 'button' && text(n).includes('Import / update'))[0]!.click(); await settle();
     expect(restCalls.includes('POST levels') && restCalls.includes('POST level_items') && restCalls.includes('POST lessons')).toBe(true);
     expect(text(screen)).toMatch(/NOT published yet/);
+  });
+  const byLabel = (l: string) => find(screen, n => n.attrs['aria-label'] === l)[0] as El;
+  const setVal = (el: El, v: string) => { el.value = v; el.fire('input'); };
+  it('quizzes tab lists existing quizzes and where they are used', async () => {
+    role = 'admin'; await cloud.getMe(true); env.go('onlineAdmin', { tab: 'quizzes' }); await settle();
+    expect(text(screen)).toMatch(/Vowels quiz/); expect(text(screen)).toMatch(/1 questions/); expect(text(screen)).toMatch(/not attached/); clean();
+  });
+  it('builds a new quiz: refuses an empty one, then saves questions and answers separately', async () => {
+    find(screen, n => n.tag === 'button' && text(n).includes('New quiz'))[0]!.click(); await settle();
+    expect(text(screen)).toMatch(/New quiz/); clean();
+    find(screen, n => n.tag === 'button' && text(n).includes('Save quiz'))[0]!.click(); await settle();
+    expect(text(screen)).toMatch(/Give the quiz a title/); expect(sent.filter(x => x.call === 'POST assessments').length).toBe(0);
+    setVal(byLabel('Quiz title'), 'My first quiz'); expect(byLabel('Quiz id').value).toBe('my-first-quiz');
+    byLabel('New question type').value = 'mcq'; find(screen, n => n.tag === 'button' && text(n).includes('Add question'))[0]!.click(); await settle();
+    expect(text(screen)).toMatch(/Question 1 · Multiple choice/); clean();
+    setVal(byLabel('Question 1 text'), 'What does كِتَاب mean?'); setVal(byLabel('Question 1 option 1 text'), 'book'); setVal(byLabel('Question 1 option 2 text'), 'door');
+    byLabel('Question 1 option 1 is correct').fire('change'); setVal(byLabel('Question 1 feedback'), 'It means book.');
+    find(screen, n => n.tag === 'button' && text(n).includes('Preview'))[0]!.click(); await settle();
+    expect(text(screen)).toMatch(/This is what learners see/); expect(text(screen)).toMatch(/What does/); clean();
+    find(screen, n => n.tag === 'button' && text(n).includes('Save quiz'))[0]!.click(); await settle();
+    const a = sent.find(x => x.call === 'POST assessments')!, k = sent.find(x => x.call === 'POST assessment_keys')!;
+    expect(!!a && !!k).toBe(true); expect(sent.indexOf(a) < sent.indexOf(k)).toBe(true);
+    expect(a.body.id).toBe('my-first-quiz'); expect(a.body.published).toBe(false); expect(JSON.stringify(a.body.questions).includes('correct')).toBe(false);
+    expect(k.body.answers.q1).toEqual({ correct: 'a', explanation: 'It means book.' });
+  });
+  it('edits an existing quiz and saves the answers before the questions', async () => {
+    sent.length = 0; env.go('onlineAdmin', { tab: 'quizzes', quizId: 'qz1' }); await settle();
+    expect(byLabel('Quiz title').attrs.value).toBe('Vowels quiz'); expect(byLabel('Quiz id').attrs.disabled).toBe(''); expect(text(screen)).toMatch(/Where it appears/); clean();
+    setVal(byLabel('Pass mark (percent)'), '90');
+    find(screen, n => n.tag === 'button' && text(n).includes('Save quiz'))[0]!.click(); await settle();
+    const order = sent.map(x => x.call).filter(c => c.startsWith('POST assessment')); expect(order).toEqual(['POST assessment_keys', 'POST assessments']);
+    expect(sent.find(x => x.call === 'POST assessments')!.body.pass_mark).toBe(90);
+  });
+  it('deleting needs a second tap and also detaches the quiz from levels', async () => {
+    sent.length = 0; find(screen, n => n.tag === 'button' && text(n).includes('Delete quiz'))[0]!.click(); await settle();
+    expect(sent.filter(x => x.call === 'DELETE assessments').length).toBe(0);
+    find(screen, n => n.tag === 'button' && text(n).includes('Tap again to confirm'))[0]!.click(); await settle();
+    expect(sent.map(x => x.call).filter(c => /^(DELETE|PATCH)/.test(c))).toEqual(['DELETE level_items', 'PATCH levels', 'DELETE assessments']);
   });
   it('a teacher sees only Access and Students', async () => {
     role = 'teacher'; await cloud.getMe(true); env.go('onlineAdmin', {}); await settle();
