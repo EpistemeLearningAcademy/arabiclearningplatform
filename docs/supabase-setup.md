@@ -9,7 +9,8 @@ What stays the same: the app is still a static site on GitHub Pages. Nothing her
 
 ## 2. Create the tables and security
 1. SQL Editor > New query. Paste all of `supabase/migrations/0001_arabic_lms.sql` > Run. It is safe to run twice.
-2. (Optional, for testing) paste `supabase/seed_demo.sql` > Run. It creates a 2-level demo course with a quiz.
+2. Then paste `supabase/migrations/0002_profile_email.sql` > Run (adds learner emails to profiles so the admin screens can show who is who).
+3. (Optional, for testing) paste `supabase/seed_demo.sql` > Run. It creates a 2-level demo course with a quiz.
 
 ## 3. Sign-up and login settings
 Authentication > URL configuration:
@@ -62,3 +63,11 @@ Or simply use the app: ☁ Online course > Create account > sign in. Expected: d
 
 ## Not verified yet
 The SQL has **not been run** (no Postgres where it was written) and the function has not run against a live Supabase project; it type-checks and its rules engine passes 32 tests. Run step 7 and send me any error text.
+
+## Using the admin screens (after step 4 made you an admin)
+Sign in through ☁ Online course. Staff accounts open the admin screens instead of the learner course.
+- **Import** (admin, content editor): loads the app's built-in lessons into the online course. New lessons are added UNPUBLISHED. Safe to run again.
+- **Content**: publish a level and its lessons. Nothing reaches learners until both are published. Lessons still marked "unreviewed" show a warning; have an Arabic teacher check them first.
+- **Access** (admin, teacher): switch the online course on or off, choose Restricted / Enrolment / Free, and approve students or whole classes. Revoke or restore at any time.
+- **Students** (admin, teacher): see each account's progress, give or revoke access, and (admin) change role, class or active status.
+Re-deploy the `arabic` function after this update (it gained the `admin-set-profile` action).
