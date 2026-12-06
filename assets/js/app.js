@@ -5,6 +5,8 @@ import { evaluate, weekStart, weekKey, pickChallenges, challengeProgress, certPr
 import { summarize, assignmentDone, toCSV, certSerial, registerCSV } from "./reports.js";
 import { play, loadAudioManifest, hasAudio, audioSource, audioIds, hasArabicVoice } from "./audio.js";
 import { checkWriting, compareCopy } from "./writing.js";
+import { initOnline } from "./online.js";
+import { cloudEnabled, currentSession } from "./cloud.js";
 import { validateVocab, validateLetters, validateLessons, validateAchievements, validateReading, validateSentences, validateChallenges, validateCertificates, validateWriting } from "./validators.js";
 
 const app = document.getElementById("app");
@@ -79,7 +81,7 @@ async function profilesView(creating) {
   }
   shell([hero(), h("div", { class: "row sb" }, h("h2", {}, t("who")), langToggle()),
     h("div", { class: "grid" }, list.map((p, i) => h("button", { class: `card tile lc${i % 6}`, type: "button", onclick: () => { P = p; S.setCurrentId(p.id); go("home"); } }, h("span", { class: "avatar" }, p.avatar), h("strong", {}, p.name)))),
-    h("div", { class: "row" }, btn("+ " + t("newProfile"), () => go("profiles", { creating: true }), "gold"), btn(t("centre"), openCentre), btn("🛠 " + t("admin"), openAdmin)), h("p", { class: "note" }, t("localNote"))]);
+    h("div", { class: "row" }, btn("+ " + t("newProfile"), () => go("profiles", { creating: true }), "gold"), onlineButton("primary"), btn(t("centre"), openCentre), btn("🛠 " + t("admin"), openAdmin)), h("p", { class: "note" }, t("localNote"))]);
 }
 
 // ---------- Home / themes ----------
@@ -109,7 +111,8 @@ function homeView() {
     h("button", { class: "dash-mini", type: "button", onclick: () => go("library"), "data-mod": "library" }, h("b", {}, "📚"), h("span", {}, t("library"))),
     h("button", { class: "dash-mini", type: "button", onclick: startBuilder, "data-mod": "builder" }, h("b", {}, "🧩"), h("span", {}, t("builder"))),
     h("button", { class: "dash-mini", type: "button", onclick: () => go("writing"), "data-mod": "writing" }, h("b", {}, "✍️"), h("span", {}, t("writing"))),
-    h("button", { class: "dash-mini", type: "button", onclick: () => go("certs") }, h("b", {}, "🏆"), h("span", {}, t("certificates"))));
+    h("button", { class: "dash-mini", type: "button", onclick: () => go("certs") }, h("b", {}, "🏆"), h("span", {}, t("certificates"))),
+    cloudEnabled() ? h("button", { class: "dash-mini", type: "button", onclick: () => go(currentSession() ? "onlineHome" : "onlineLogin", { mode: "signin" }) }, h("b", {}, "☁"), h("span", {}, t("on.title"))) : null);
   shell([top, assignedBlock(), h("div", { class: "dash-section-title" }, h("h2", {}, t("level1")), h("span", {}, "Choose a learning adventure")),
     h("div", { class: "dash-grid" }, [...categoryTiles, listening]), extras,
     btn(t("practiceAll"), () => startQuiz(vocabItems()), "primary"),
@@ -629,9 +632,14 @@ function setSize(v) { try { localStorage.setItem("kal.size", v); } catch {} appl
 function applySize() { document.body.classList.remove("size-l", "size-xl"); const s = sizeNow(); if (s !== "m") document.body.classList.add("size-" + s); }
 
 // ---------- Router ----------
+// Online course (Supabase). Hidden until js/config.js is filled in, so the offline app is unchanged by default.
+let onlineViews = null;
+const getOnline = () => (onlineViews ||= initOnline({ h, btn, ar, bar, t, loc, shell, go, flash, langToggle, view: () => view, ctx: () => ctx, hasProfile: () => !!P }));
+const onlineButton = cls => (cloudEnabled() ? btn("☁ " + t("on.title"), () => go(currentSession() ? "onlineHome" : "onlineLogin", { mode: "signin" }), cls) : null);
+
 function render() {
-  const views = { pin: pinView, admin: adminView, copy: copyView, prompt: promptView, centre: centreView, centreLearner: centreLearnerView, report: reportView, certs: certsView, cert: certView, trace: traceView, writing: writingView, builder: builderView, listening: listeningView, library: libraryView, passage: passageView, lesson: lessonView, alphabet: alphabetView, letter: letterView, profiles: () => profilesView(ctx.creating), home: homeView, theme: themeView, quiz: quizView, result: resultView, dashboard: dashView, settings: settingsView };
-  if (!P && !["profiles", "centre", "centreLearner", "report", "pin", "admin", "cert"].includes(view)) view = "profiles";
+  const views = { ...getOnline(), pin: pinView, admin: adminView, copy: copyView, prompt: promptView, centre: centreView, centreLearner: centreLearnerView, report: reportView, certs: certsView, cert: certView, trace: traceView, writing: writingView, builder: builderView, listening: listeningView, library: libraryView, passage: passageView, lesson: lessonView, alphabet: alphabetView, letter: letterView, profiles: () => profilesView(ctx.creating), home: homeView, theme: themeView, quiz: quizView, result: resultView, dashboard: dashView, settings: settingsView };
+  if (!P && !["profiles", "centre", "centreLearner", "report", "pin", "admin", "cert", "onlineLogin", "onlineHome", "onlineLesson", "onlineQuiz"].includes(view)) view = "profiles";
   views[view]();
 }
 
