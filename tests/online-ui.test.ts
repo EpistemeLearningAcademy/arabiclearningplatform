@@ -2,14 +2,16 @@
 import { describe, it } from 'node:test';
 import { expect } from './expect.ts';
 
+// Like a real browser: anything that is not a node (null, arrays, false) is turned into TEXT, so mistakes show up as 'null' or '[object …]'.
+const asNode = (k: any) => (k && k.nodeType ? k : { nodeType: 3, text: Array.isArray(k) ? k.join(',') : String(k) });
 class El {
   nodeType = 1; children: any[] = []; attrs: Record<string, any> = {}; listeners: Record<string, Function[]> = {}; style: Record<string, string> = {};
   className = ''; value = ''; hidden = false; _text = '';
   tag: string;
   constructor(tag: string) { this.tag = tag; }
   setAttribute(k: string, v: unknown) { this.attrs[k] = v; }
-  append(...k: any[]) { this.children.push(...k); }
-  replaceChildren(...k: any[]) { this.children = k; }
+  append(...k: any[]) { this.children.push(...k.map(asNode)); }
+  replaceChildren(...k: any[]) { this.children = k.map(asNode); }
   addEventListener(e: string, f: Function) { (this.listeners[e] ||= []).push(f); }
   set textContent(v: string) { this._text = v; this.children = []; } get textContent() { return this._text; }
   querySelectorAll(sel: string) { return find(this, n => n.tag === sel); }
@@ -22,7 +24,7 @@ const store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; }, removeItem: (k: string) => { delete store[k]; } };
 
 // ---- pretend Supabase
-const calls: string[] = []; let failNext = '';
+const calls: string[] = []; const restCalls: string[] = []; let failNext = ''; let role = 'student';
 const status = () => ({ access: { allowed: true, reason: null }, currentLevelId: 'a1', progress: { lessonsCompleted: 0, activitiesCompleted: 0, secondsTotal: 0, streak: { last: '', count: 0 } },
   levels: [{ id: 'a1', order: 1, title: 'Level One', allowed: true, unlocked: true, complete: false, items: [
     { id: 'l1', type: 'lesson', title: 'First lesson', mandatory: true, assessmentId: null, state: 'open', attempts: 0, bestPct: null, passed: false },
@@ -33,6 +35,17 @@ const status = () => ({ access: { allowed: true, reason: null }, currentLevelId:
   const body = JSON.parse(init.body || '{}'); const reply = (status: number, data: unknown) => ({ ok: status < 300, status, json: async () => data });
   if (url.includes('grant_type=password')) return body.password === 'goodpassword' ? reply(200, { access_token: 'A', refresh_token: 'R', expires_in: 3600, user: { email: body.email } }) : reply(400, { error_code: 'invalid_credentials', msg: 'Invalid login credentials' });
   if (url.includes('/auth/v1/logout')) return reply(204, {});
+  if (url.includes('/rest/v1/')) {
+    const path = url.split('/rest/v1/')[1]!; restCalls.push((init.method || 'GET') + ' ' + path.split('?')[0]);
+    if (path.startsWith('profiles?select=id,full_name,email,role,class_id,active&limit=1')) return reply(200, [{ id: 'u1', full_name: 'Me', email: 'a@b.co', role, class_id: null, active: true }]);
+    if (path.startsWith('profiles?')) return reply(200, [{ id: 's1', full_name: 'Amina Yusuf', email: 'amina@x.co', role: 'student', class_id: 'jss-1', active: true }]);
+    if (path.startsWith('app_settings')) return reply(200, [{ value: { enabled: false, mode: 'restricted' } }]);
+    if (path.startsWith('access_grants') && (init.method || 'GET') === 'GET') return reply(200, [{ id: 'user_s1', kind: 'user', target_id: 's1', level_ids: ['*'], revoked: false }]);
+    if (path.startsWith('progress')) return reply(200, [{ user_id: 's1', data: { lessons: { a: {} }, secondsTotal: 120, streak: { count: 2 }, assessments: {} }, updated_at: '2026-12-05T10:00:00Z' }]);
+    if (path.startsWith('levels?select')) return reply(200, [{ id: 'beginner', title: 'Beginner', sort_order: 1, published: false, level_items: [{ id: 'l1', type: 'lesson', title: 'Short vowels', position: 1 }] }]);
+    if (path.startsWith('lessons?select')) return reply(200, [{ id: 'l1', published: false, review: 'unreviewed' }]);
+    return reply(204, null);
+  }
   if (url.includes('/functions/v1/arabic')) {
     calls.push(body.action);
     if (failNext) { const f = failNext; failNext = ''; return reply(f === '401' ? 401 : 403, { error: 'Complete the earlier lessons first.' }); }
@@ -59,11 +72,12 @@ let view = '', ctx: any = {}, screen: any = null, views: any, flashes: string[] 
 const T: Record<string, string> = {}; // keys echo back, so assertions can look for the key names
 const env: any = { h, btn: (l: string, f: Function, c = '') => h('button', { type: 'button', class: c, onclick: f }, l), ar: (s: string, c = '') => h('span', { class: 'ar ' + c }, s), bar: () => h('div'),
   t: (k: string, v: Record<string, unknown> = {}) => k + Object.values(v).join(','), loc: (o: any) => (typeof o === 'string' ? o : o?.en || ''), shell: (c: unknown) => { screen = h('main', {}, c); },
-  go: (v: string, c: unknown = {}) => { view = v; ctx = c; return views[v](); }, flash: (m: string) => flashes.push(m), langToggle: () => h('button', {}, 'lang'), view: () => view, ctx: () => ctx, hasProfile: () => false };
+  go: (v: string, c: unknown = {}) => { view = v; ctx = c; return views[v](); }, flash: (m: string) => flashes.push(m), langToggle: () => h('button', {}, 'lang'), view: () => view, ctx: () => ctx, hasProfile: () => false, lessons: () => [{ id: 'l1', level: 'beginner', title: { en: 'Short vowels' }, minutes: 4 }] };
 views = initOnline(env);
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setTimeout(r, 0)); };
 const button = (label: string) => find(screen, n => n.tag === 'button' && text(n).includes(label))[0] as El;
 
+const clean0 = () => { const s = text(screen); expect(/\bnull\b|\[object|undefined/.test(s)).toBe(false); };
 describe('online screens (fake DOM, pretend server)', () => {
   it('rejects a wrong password with a friendly message and does not sign in', async () => {
     env.go('onlineLogin', { mode: 'signin' });
@@ -75,7 +89,7 @@ describe('online screens (fake DOM, pretend server)', () => {
     const [email, pass] = find(screen, n => n.tag === 'input'); email.value = 'a@b.co'; pass.value = 'goodpassword';
     button('on.signin').click(); await settle();
     expect(view).toBe('onlineHome'); expect(cloud.currentSession().email).toBe('a@b.co');
-    const s = text(screen); expect(s).toMatch(/Level One/); expect(s).toMatch(/First lesson/); expect(s).toMatch(/Level Two/); expect(s).toMatch(/on\.unlockHint/);
+    clean0(); const s = text(screen); expect(s).toMatch(/Level One/); expect(s).toMatch(/First lesson/); expect(s).toMatch(/Level Two/); expect(s).toMatch(/on\.unlockHint/);
   });
   it('disables locked items and leaves open ones clickable', () => {
     const second = find(screen, n => n.tag === 'button' && text(n).includes('Second lesson'))[0];
@@ -84,7 +98,7 @@ describe('online screens (fake DOM, pretend server)', () => {
   });
   it('opens a lesson, shows its content and keeps "complete" disabled until the minimum time has passed', async () => {
     find(screen, n => n.tag === 'button' && text(n).includes('First lesson'))[0].click(); await settle();
-    expect(view).toBe('onlineLesson'); const s = text(screen);
+    expect(view).toBe('onlineLesson'); clean0(); const s = text(screen);
     expect(s).toMatch(/First lesson/); expect(s).toMatch(/Arabic reads right to left/); expect(s).toMatch(/كِتَاب/);
     const done = find(screen, n => n.tag === 'button' && /on\.markIn/.test(text(n)))[0]; expect(done.attrs.disabled).toBe('');
     cloud; (await import('../assets/js/online.js')); // stop the lesson countdown timer so the test process can exit
@@ -92,9 +106,9 @@ describe('online screens (fake DOM, pretend server)', () => {
   });
   it('plays through an assessment: renders every question type, submits, shows feedback', async () => {
     env.go('onlineQuiz', { assessmentId: 'quiz' }); await settle();
-    expect(view).toBe('onlineQuiz'); expect(find(screen, n => n.tag === 'textarea').length).toBe(1); expect(find(screen, n => n.tag === 'select').length).toBe(1);
+    expect(view).toBe('onlineQuiz'); clean0(); expect(find(screen, n => n.tag === 'textarea').length).toBe(1); expect(find(screen, n => n.tag === 'select').length).toBe(1);
     button('on.submit').click(); await settle();
-    const s = text(screen); expect(s).toMatch(/on\.failedMsg/); expect(s).toMatch(/Book\./); expect(calls.includes('submit-assessment')).toBe(true);
+    clean0(); const s = text(screen); expect(s).toMatch(/on\.failedMsg/); expect(s).toMatch(/Book\./); expect(calls.includes('submit-assessment')).toBe(true);
   });
   it('shows the server message (not a crash) when a locked lesson is requested', async () => {
     failNext = '403'; env.go('onlineLesson', { levelId: 'a1', itemId: 'l2' }); await settle();
@@ -106,4 +120,39 @@ describe('online screens (fake DOM, pretend server)', () => {
     expect(view).toBe('onlineLogin'); expect(cloud.currentSession()).toBeNull();
   });
 });
-setTimeout(() => process.exit(process.exitCode || 0), 200).unref?.();
+const clean = () => { const s = text(screen); expect(/\bnull\b|\[object|undefined|false/.test(s)).toBe(false); };
+describe('admin screens', () => {
+  const tabBtn = (label: string) => find(screen, n => n.tag === 'button' && n.attrs.role === 'tab' && text(n).includes(label))[0] as El;
+  it('sends staff to the admin screens instead of the learner course', async () => {
+    role = 'admin'; await cloud.signIn('a@b.co', 'goodpassword');
+    await cloud.getMe(true);
+    env.go('onlineHome'); await settle();
+    expect(view).toBe('onlineAdmin'); expect(text(screen)).toMatch(/Online course admin/); expect(tabBtn('Content')).toBeTruthy(); expect(tabBtn('Import')).toBeTruthy();
+  });
+  it('access tab shows the programme switch and approved students', async () => {
+    expect(text(screen)).toMatch(/Online Arabic course is ON/); expect(text(screen)).toMatch(/Amina Yusuf/); clean();
+  });
+  it('students tab lists accounts with their progress', async () => {
+    tabBtn('Students').click(); await settle();
+    expect(text(screen)).toMatch(/Amina Yusuf/); expect(text(screen)).toMatch(/1 lessons/); expect(text(screen)).toMatch(/jss-1/); clean();
+  });
+  it('content tab shows levels and warns about unreviewed lessons; publishing needs a second confirming tap', async () => {
+    tabBtn('Content').click(); await settle();
+    expect(text(screen)).toMatch(/1 unreviewed/); clean(); const before = restCalls.length;
+    find(screen, n => n.tag === 'button' && text(n).includes('Publish all lessons'))[0]!.click(); await settle();
+    void before; // first tap only asks for confirmation, so nothing is written yet
+    expect(restCalls.filter(c => c.startsWith('PATCH lessons')).length).toBe(0);
+    find(screen, n => n.tag === 'button' && text(n).includes('Confirm: publish'))[0]!.click(); await settle();
+    expect(restCalls.filter(c => c.startsWith('PATCH lessons')).length).toBe(1);
+  });
+  it('import tab writes levels, outline and lessons', async () => {
+    tabBtn('Import').click(); await settle(); expect(text(screen)).toMatch(/Found 1 lessons/);
+    find(screen, n => n.tag === 'button' && text(n).includes('Import / update'))[0]!.click(); await settle();
+    expect(restCalls.includes('POST levels') && restCalls.includes('POST level_items') && restCalls.includes('POST lessons')).toBe(true);
+    expect(text(screen)).toMatch(/NOT published yet/);
+  });
+  it('a teacher sees only Access and Students', async () => {
+    role = 'teacher'; await cloud.getMe(true); env.go('onlineAdmin', {}); await settle();
+    expect(tabBtn('Access')).toBeTruthy(); expect(tabBtn('Students')).toBeTruthy(); expect(find(screen, n => n.tag === 'button' && n.attrs.role === 'tab').length).toBe(2);
+  });
+});

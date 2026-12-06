@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import { expect } from './expect.ts';
 import {
   accessFor, applyManualMarks, attemptExpired, bumpStreak, canAttempt, canComplete, cleanAnswers, currentLevel, dayKey, emptyProgress, findAssessmentItem,
-  gradeAttempt, itemStates, levelComplete, levelUnlocked, normaliseText, passes, type LevelDef, type Progress, type Question,
+  gradeAttempt, itemStates, levelComplete, levelUnlocked, normaliseText, passes, validateProfilePatch, type LevelDef, type Progress, type Question,
 } from '../supabase/functions/arabic/engine.ts';
 
 const L1: LevelDef = { id: 'a1', order: 1, items: [{ id: 'l1', type: 'lesson' }, { id: 'l2', type: 'lesson' }, { id: 'opt', type: 'activity', mandatory: false }, { id: 'q1', type: 'assessment', assessmentId: 'quiz1' }], finalAssessmentId: 'final-a1' };
@@ -162,5 +162,30 @@ describe('access policy', () => {
   it('revoking a student personally beats the class grant, and a revoked class grant gives nothing', () => {
     expect(accessFor(on, { kind: 'user', targetId: 'u', levelIds: [], revoked: true }, { kind: 'class', targetId: 'c', levelIds: ['*'] }).allowed).toBe(false);
     expect(accessFor(on, null, { kind: 'class', targetId: 'c', levelIds: ['*'], revoked: true }).allowed).toBe(false);
+  });
+});
+
+describe('admin profile changes', () => {
+  const ADMIN = '11111111-1111-4111-8111-111111111111', STU = '22222222-2222-4222-8222-222222222222';
+  it('only an admin may change accounts', () => {
+    expect(validateProfilePatch('teacher', ADMIN, STU, { role: 'admin' }).ok).toBe(false);
+    expect(validateProfilePatch('student', STU, STU, { classId: 'x' }).ok).toBe(false);
+    expect(validateProfilePatch('content_editor', ADMIN, STU, { active: false }).ok).toBe(false);
+  });
+  it('accepts a valid role, class and active change', () => {
+    expect(validateProfilePatch('admin', ADMIN, STU, { role: 'teacher', classId: 'jss-1', active: true })).toEqual({ ok: true, update: { role: 'teacher', class_id: 'jss-1', active: true } });
+    expect(validateProfilePatch('admin', ADMIN, STU, { classId: '' })).toEqual({ ok: true, update: { class_id: null } });
+  });
+  it('rejects unknown roles, bad class names, bad ids and empty changes', () => {
+    expect(validateProfilePatch('admin', ADMIN, STU, { role: 'superuser' }).ok).toBe(false);
+    expect(validateProfilePatch('admin', ADMIN, STU, { classId: 'a b; drop' }).ok).toBe(false);
+    expect(validateProfilePatch('admin', ADMIN, 'nope', { role: 'student' }).ok).toBe(false);
+    expect(validateProfilePatch('admin', ADMIN, STU, {}).ok).toBe(false);
+    expect(validateProfilePatch('admin', ADMIN, STU, { active: 'yes' }).ok).toBe(false);
+  });
+  it('an admin cannot demote or deactivate themselves, but can change their own class', () => {
+    expect(validateProfilePatch('admin', ADMIN, ADMIN, { role: 'student' }).ok).toBe(false);
+    expect(validateProfilePatch('admin', ADMIN, ADMIN, { active: false }).ok).toBe(false);
+    expect(validateProfilePatch('admin', ADMIN, ADMIN, { classId: 'staff' }).ok).toBe(true);
   });
 });
