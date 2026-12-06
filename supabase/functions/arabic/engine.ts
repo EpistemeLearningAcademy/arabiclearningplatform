@@ -234,3 +234,31 @@ export function accessFor(settings: ArabicSettings | null, userGrant: Grant | nu
   return { allowed: true, levelIds: [...new Set(live.flatMap((g) => g.levelIds))] };
 }
 export const levelAllowed = (acc: { levelIds: string[] | '*' }, levelId: string) => acc.levelIds === '*' || acc.levelIds.includes(levelId);
+
+// ---------------------------------------------------------------- admin: changing someone's role, class or active flag
+export const ROLES = ['student', 'teacher', 'content_editor', 'admin'] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export interface ProfilePatch { role?: unknown; classId?: unknown; active?: unknown }
+/** Only an admin may change profiles; nobody may change their own role or active flag (prevents locking yourself out). */
+export function validateProfilePatch(actorRole: string, actorId: string, targetId: string, p: ProfilePatch):
+  { ok: true; update: Record<string, unknown> } | { ok: false; reason: string } {
+  if (actorRole !== 'admin') return { ok: false, reason: 'Only an administrator can change accounts.' };
+  if (!UUID.test(targetId)) return { ok: false, reason: 'Invalid account.' };
+  const update: Record<string, unknown> = {};
+  if (p.role !== undefined) {
+    if (!(ROLES as readonly string[]).includes(String(p.role))) return { ok: false, reason: 'Unknown role.' };
+    if (targetId === actorId) return { ok: false, reason: 'You cannot change your own role.' };
+    update.role = p.role;
+  }
+  if (p.active !== undefined) {
+    if (typeof p.active !== 'boolean') return { ok: false, reason: 'Invalid value.' };
+    if (targetId === actorId && p.active === false) return { ok: false, reason: 'You cannot deactivate your own account.' };
+    update.active = p.active;
+  }
+  if (p.classId !== undefined) {
+    const c = String(p.classId ?? '').trim();
+    if (c !== '' && !/^[A-Za-z0-9_-]{1,80}$/.test(c)) return { ok: false, reason: 'Class names may use letters, numbers, - and _ only.' };
+    update.class_id = c === '' ? null : c;
+  }
+  return Object.keys(update).length ? { ok: true, update } : { ok: false, reason: 'Nothing to change.' };
+}

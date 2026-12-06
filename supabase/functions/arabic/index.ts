@@ -8,7 +8,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import {
   accessFor, applyManualMarks, attemptExpired, bumpStreak, canAttempt, canComplete, cappedSeconds, cleanAnswers, currentLevel, deadlineMs,
-  emptyProgress, findAssessmentItem, findItem, gradeAttempt, itemStates, levelAllowed, levelComplete, levelItems, levelUnlocked, passes, sortLevels,
+  emptyProgress, findAssessmentItem, findItem, gradeAttempt, itemStates, levelAllowed, levelComplete, levelItems, levelUnlocked, passes, sortLevels, validateProfilePatch,
   type AnswerKey, type ArabicSettings, type AssessmentRules, type GradeOut, type Grant, type LevelDef, type Progress, type Question,
 } from './engine.ts';
 
@@ -345,6 +345,17 @@ async function handle(req: Request, b: any): Promise<unknown> {
       await audit(staff, 'arabic.attempt.review', attemptId, `${g.pct}% ${passed ? 'pass' : 'fail'}`);
       return { ok: true, pct: g.pct, passed };
     });
+  }
+
+  // ---- admin: change a person's role, class or active flag (clients cannot do this directly; see migration 0001)
+  if (action === 'admin-set-profile') {
+    const actor = await loadUser(uid);
+    const v = validateProfilePatch(actor.role, uid, String(b.uid ?? ''), { role: b.role, classId: b.classId, active: b.active });
+    if (!v.ok) throw new HttpError(403, v.reason);
+    const { error } = await sb.from('profiles').update(v.update).eq('id', String(b.uid));
+    if (error) { console.error('profile update', error.message); throw new HttpError(502, 'Could not save the change.'); }
+    await audit(actor, 'arabic.profile.update', String(b.uid), JSON.stringify(v.update));
+    return { ok: true };
   }
 
   throw new HttpError(400, 'Unknown action.');
