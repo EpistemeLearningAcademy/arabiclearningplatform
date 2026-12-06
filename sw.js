@@ -5,7 +5,7 @@ const PRECACHE = [
   "index.html", "offline.html", "manifest.json", "assets/css/main.css",
   "assets/js/app.js", "assets/js/i18n.js", "assets/js/storage.js", "assets/js/engine.js",
   "assets/js/validators.js", "assets/js/gamification.js", "assets/js/reports.js", "assets/js/writing.js",
-  "assets/js/audio.js", "assets/js/config.js", "assets/js/cloud.js", "assets/js/online.js", "assets/js/online-logic.js", "content/audio/manifest.json", "content/images/manifest.json", "content/shared/branding.json",
+  "assets/js/audio.js", "assets/js/config.js", "assets/js/cloud.js", "assets/js/online.js", "assets/js/online-logic.js", "assets/js/online-admin.js", "assets/js/online-admin-logic.js", "content/audio/manifest.json", "content/images/manifest.json", "content/shared/branding.json",
   "content/advanced/lessons/moods-passive.json", "content/advanced/lessons/sentence-structures.json", "content/intermediate/reading/graded-02.json", "content/advanced/reading/graded-02.json",
   "content/intermediate/writing/prompts.json", "content/advanced/writing/prompts.json", "content/shared/challenges.json", "content/shared/certificates.json",
   "content/shared/achievements.json", "content/intermediate/lessons/nouns-pronouns.json", "content/intermediate/lessons/nouns-number.json", "content/intermediate/reading/graded-01.json",
