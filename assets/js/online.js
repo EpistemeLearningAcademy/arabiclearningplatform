@@ -211,5 +211,6 @@ export function initOnline(env) {
       h("div", { class: "row" }, !res.passed && !res.pendingReview ? btn(t("on.tryAgain"), () => go("onlineQuiz", { assessmentId: start.assessmentId || env.ctx().assessmentId }), "gold") : null, btn(t("on.toCourse"), () => go("onlineHome"), "primary"))]);
   }
 
+  env.questionWidget = questionWidget;   // the quiz builder previews questions with the same widgets learners get
   return { onlineLogin, onlineHome, onlineLesson, onlineQuiz, ...initAdmin(env) };
 }

@@ -40,6 +40,6 @@ export function summarizeProgress(row) {
 }
 
 /** What each staff role may open. */
-export const TABS = { admin: ["access", "students", "content", "import"], teacher: ["access", "students"], content_editor: ["content", "import"] };
+export const TABS = { admin: ["access", "students", "content", "quizzes", "import"], teacher: ["access", "students"], content_editor: ["content", "quizzes", "import"] };
 export const isStaff = role => Object.prototype.hasOwnProperty.call(TABS, role);
 export const canEdit = (role, what) => (what === "settings" || what === "profiles") ? role === "admin" : what === "grants" ? role === "admin" || role === "teacher" : role === "admin" || role === "content_editor";

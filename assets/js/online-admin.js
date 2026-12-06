@@ -4,6 +4,7 @@
 import { rest, getMe, api, signOut, currentSession, CloudError } from "./cloud.js";
 import { TABS, canEdit, buildImport, grantId, chunk, summarizeProgress } from "./online-admin-logic.js";
 import { formatStudyTime, fill } from "./online-logic.js";
+import { initQuizTab } from "./online-quiz-admin.js";
 
 export function initAdmin(env) {
   const { h, btn, shell, go, flash, langToggle } = env;
@@ -11,7 +12,8 @@ export function initAdmin(env) {
   const live = n => n === seq && env.view() === "onlineAdmin";
   const now = () => new Date().toISOString();
   const q = v => encodeURIComponent(v);
-  const say = e => (e instanceof CloudError ? (e.code === "network" ? "No internet connection." : e.code === "denied" ? "Your role is not allowed to do this." : e.message) : "Something went wrong.");
+  const say = e => (e instanceof CloudError ? (e.code === "network" ? "No internet connection." : e.code === "denied" ? "Your role is not allowed to do this." : /duplicate key/i.test(e.message) ? "That id is already used. Choose a different one." : e.message) : "Something went wrong.");
+  const fail = e => { if (e instanceof CloudError && e.code === "signin") return go("onlineLogin", { mode: "signin" }); flash(say(e)); };
   const card = (...k) => h("section", { class: "card" }, ...k);
   const pill = (s, cls = "badge") => h("span", { class: cls }, s);
   const when = ms => (ms ? new Date(ms).toLocaleDateString() : "never");
@@ -27,7 +29,7 @@ export function initAdmin(env) {
     const allowed = TABS[me && me.role]; if (!allowed) return go("onlineHome");
     const tab = allowed.includes((env.ctx() || {}).tab) ? env.ctx().tab : allowed[0];
     const box = h("div", {}, h("p", { class: "muted", role: "status" }, "Loading…"));
-    const label = { access: "Access", students: "Students", content: "Content", import: "Import" };
+    const label = { access: "Access", students: "Students", content: "Content", quizzes: "Quizzes", import: "Import" };
     shell([h("div", { class: "row sb" }, h("small", { class: "muted", dir: "ltr" }, `${me.email || ""} · ${me.role}`), btn("Sign out", async () => { await signOut(); go(env.hasProfile() ? "home" : "profiles"); })),
       h("div", { class: "row sb" }, h("h1", {}, "Online course admin"), langToggle()),
       h("div", { class: "row", role: "tablist" }, allowed.map(k => h("button", { type: "button", role: "tab", "aria-selected": k === tab ? "true" : "false", "aria-current": k === tab ? "page" : null, class: k === tab ? "primary" : "", onclick: () => go("onlineAdmin", { tab: k }) }, label[k]))),
@@ -155,6 +157,7 @@ export function initAdmin(env) {
       canEdit(me.role, "content") ? run : h("small", { class: "muted" }, "Your role cannot import."), out));
   }
 
-  const tabs = { access, students, content, import: importer };
+  const quizzes = initQuizTab({ env, h, btn, go, flash, live, card, pill, q, fail });
+  const tabs = { access, students, content, quizzes, import: importer };
   return { onlineAdmin };
 }
