@@ -123,7 +123,7 @@ async function audit(actor: User, action: string, target: string, detail: string
 
 // ------------------------------------------------------------------ views
 const LESSON_FIELDS = ['title', 'objectives', 'minutes', 'explanation', 'examples', 'practice', 'summary', 'video'];
-const PUBLIC_Q = ['id', 'type', 'prompt', 'promptAr', 'options', 'left', 'right', 'tokens', 'marks', 'maxLength', 'audioId', 'imageUrl', 'passage'];
+const PUBLIC_Q = ['id', 'type', 'prompt', 'promptAr', 'options', 'left', 'right', 'tokens', 'marks', 'maxLength', 'multi', 'audioId', 'imageUrl', 'passage'];
 const publicQuestion = (q: Row) => Object.fromEntries(PUBLIC_Q.filter((k) => q[k] !== undefined).map((k) => [k, q[k]]));
 
 function statusView(levels: LevelDef[], p: Progress, access: ReturnType<typeof accessFor>) {
@@ -267,7 +267,7 @@ async function handle(req: Request, b: any): Promise<unknown> {
         const a = existing.data as unknown as AttemptDoc;
         if (!attemptExpired(a.startedMs, now, a.timeLimitSec)) {
           const qs = A.questions.filter((q) => a.questionIds.includes(q.id));
-          return { attemptId, resumed: true, title: A.title, startedMs: a.startedMs, deadlineMs: deadlineMs(a.startedMs, a.timeLimitSec), passMark: A.rules.passMark, questions: qs.map(publicQuestion) };
+          return { attemptId, resumed: true, title: A.title, startedMs: a.startedMs, nowMs: now, deadlineMs: deadlineMs(a.startedMs, a.timeLimitSec), passMark: A.rules.passMark, questions: qs.map(publicQuestion) };
         }
         // Timed out without submitting: the attempt still counts, so walking away cannot reset the clock.
         const s = settle(p, ctx.levels, a, A.rules, A.questions.filter((q) => a.questionIds.includes(q.id)), A.keys, {}, now);
@@ -279,7 +279,7 @@ async function handle(req: Request, b: any): Promise<unknown> {
       if (!ok.ok) throw new HttpError(403, ok.reason);
       const doc: AttemptDoc = { uid, assessmentId: aid, levelId: found.level.id, n, startedMs: now, status: 'in_progress', questionIds: A.questions.map((q) => q.id), timeLimitSec: A.rules.timeLimitSec ?? 0 };
       await commit({ uid, attempt: { id: attemptId, data: doc as unknown as Row, version: existing?.version ?? 0 } });
-      return { attemptId, resumed: false, title: A.title, startedMs: now, deadlineMs: deadlineMs(now, doc.timeLimitSec), passMark: A.rules.passMark, questions: A.questions.map(publicQuestion) };
+      return { attemptId, resumed: false, title: A.title, startedMs: now, nowMs: now, deadlineMs: deadlineMs(now, doc.timeLimitSec), passMark: A.rules.passMark, questions: A.questions.map(publicQuestion) };
     });
   }
 
