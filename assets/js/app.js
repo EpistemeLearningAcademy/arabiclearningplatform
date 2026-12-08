@@ -76,7 +76,8 @@ async function profilesView(creating) {
       h("div", { class: "row", style: "margin-top:1rem" },
         btn(t("create"), async () => { const nm = name.value.trim(); if (!nm) return name.focus();
           P = S.newProfile({ name: nm, age: age.value, mode: mode.value }); await save(); S.setCurrentId(P.id); go("home"); }, "primary"),
-        list.length ? btn(t("cancel"), () => go("profiles")) : null),
+        list.length ? btn(t("cancel"), () => go("profiles")) : null,
+        onlineButton("gold")),   // online course sign-in is reachable on first run too (shown only when js/config.js is filled in)
       h("p", { class: "note" }, t("localNote"))]);
   }
   shell([hero(), h("div", { class: "row sb" }, h("h2", {}, t("who")), langToggle()),
