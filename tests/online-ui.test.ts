@@ -38,6 +38,11 @@ const status = () => ({ access: { allowed: true, reason: null }, currentLevelId:
   if (url.includes('/auth/v1/logout')) return reply(204, {});
   if (url.includes('/rest/v1/')) {
     const path = url.split('/rest/v1/')[1]!; restCalls.push((init.method || 'GET') + ' ' + path.split('?')[0]); sent.push({ call: (init.method || 'GET') + ' ' + path.split('?')[0], body });
+    if (path.startsWith('rpc/lessons_import')) return reply(200, { created: 1, drafted: 0, unchanged: 0 });
+    if (path.startsWith('lessons?id=eq.l1')) return reply(200, [{ id: 'l1', published: true, version: 2, draft: null, draft_status: 'none', draft_by: null, draft_updated_at: null,
+      content: { title: { en: 'Short vowels', ar: 'الحركات القصيرة' }, module: 'vowels', minutes: 8, review: 'unreviewed', prerequisites: [], objectives: [{ en: 'Read fatha', ar: 'قراءة الفتحة' }], explanation: [{ en: 'A short vowel.', ar: 'حركة قصيرة' }],
+        examples: [{ ar: 'بَ', tr: 'ba', en: 'ba' }], practice: [{ id: 'p1', prompt: { en: 'Which is ba?', ar: '' }, promptAr: '', options: [{ text: 'بَ', ar: true }, { text: { en: 'door', ar: 'باب' } }], answer: 0, explanation: { en: 'ba', ar: '' } }] } }]);
+    if (path.startsWith('lesson_versions')) return reply(200, [{ version: 2, note: 'Reviewed', created_at: '2026-12-05T10:00:00Z' }, { version: 1, note: 'Imported', created_at: '2026-12-01T10:00:00Z' }]);
     if (path.startsWith('attempts?status=eq.pending_review')) return reply(200, [{ id: 'att1', user_id: 's1', assessment_id: 'wq', attempt_no: 1, updated_at: '2026-12-05T10:00:00Z' }]);
     if (path.startsWith('attempts?id=eq.att1')) return reply(200, [{ id: 'att1', user_id: 's1', assessment_id: 'wq', attempt_no: 1, status: 'pending_review', data: { answers: { w1: 'عائلتي كبيرة' }, perQuestion: { q1: { earned: 1, max: 1, correct: true }, w1: { earned: 0, max: 4, correct: null, pending: true } } } }]);
     if (path.startsWith('assessments?select=id,title&id=in')) return reply(200, [{ id: 'wq', title: 'Writing quiz' }]);
@@ -52,7 +57,7 @@ const status = () => ({ access: { allowed: true, reason: null }, currentLevelId:
     if (path.startsWith('access_grants') && (init.method || 'GET') === 'GET') return reply(200, [{ id: 'user_s1', kind: 'user', target_id: 's1', level_ids: ['*'], revoked: false }]);
     if (path.startsWith('progress')) return reply(200, [{ user_id: 's1', data: { lessons: { a: {} }, secondsTotal: 120, streak: { count: 2 }, assessments: { quiz: { attempts: 3, passed: false, bestPct: 40 } } }, updated_at: '2026-12-05T10:00:00Z' }]);
     if (path.startsWith('levels?select')) return reply(200, [{ id: 'beginner', title: 'Beginner', sort_order: 1, published: false, level_items: [{ id: 'l1', type: 'lesson', title: 'Short vowels', position: 1 }] }]);
-    if (path.startsWith('lessons?select')) return reply(200, [{ id: 'l1', published: false, review: 'unreviewed' }]);
+    if (path.startsWith('lessons?select')) return reply(200, [{ id: 'l1', published: false, version: 1, draft_status: 'none', review: 'unreviewed', title: 'Short vowels' }]);
     return reply(204, null);
   }
   if (url.includes('/functions/v1/arabic')) {
@@ -76,7 +81,7 @@ const { initOnline } = await import('../assets/js/online.js');
 const cloud = await import('../assets/js/cloud.js');
 
 const h = (tag: string, a: Record<string, any> = {}, ...kids: any[]) => { const e: any = new El(tag);
-  for (const [k, v] of Object.entries(a)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v as Function); else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v); }
+  for (const [k, v] of Object.entries(a)) { if (k === 'class') e.className = v; else if (k === 'checked') { e.checked = !!v; if (v) e.setAttribute(k, ''); } else if (k.startsWith('on')) e.addEventListener(k.slice(2), v as Function); else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v); }
   for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c.nodeType ? c : { nodeType: 3, text: String(c) }); return e; };
 let view = '', ctx: any = {}, screen: any = null, views: any, flashes: string[] = [];
 const T: Record<string, string> = {}; // keys echo back, so assertions can look for the key names
@@ -151,15 +156,15 @@ describe('admin screens', () => {
     expect(text(screen)).toMatch(/1 unreviewed/); clean(); const before = restCalls.length;
     find(screen, n => n.tag === 'button' && text(n).includes('Publish all lessons'))[0]!.click(); await settle();
     void before; // first tap only asks for confirmation, so nothing is written yet
-    expect(restCalls.filter(c => c.startsWith('PATCH lessons')).length).toBe(0);
+    expect(restCalls.filter(c => c === 'POST rpc/lesson_set_visible').length).toBe(0);
     find(screen, n => n.tag === 'button' && text(n).includes('Confirm: publish'))[0]!.click(); await settle();
-    expect(restCalls.filter(c => c.startsWith('PATCH lessons')).length).toBe(1);
+    expect(restCalls.filter(c => c === 'POST rpc/lesson_set_visible').length).toBe(1);
   });
   it('import tab writes levels, outline and lessons', async () => {
     tabBtn('Import').click(); await settle(); expect(text(screen)).toMatch(/Found 1 lessons/);
     find(screen, n => n.tag === 'button' && text(n).includes('Import / update'))[0]!.click(); await settle();
-    expect(restCalls.includes('POST levels') && restCalls.includes('POST level_items') && restCalls.includes('POST lessons')).toBe(true);
-    expect(text(screen)).toMatch(/NOT published yet/);
+    expect(restCalls.includes('POST levels') && restCalls.includes('POST level_items') && restCalls.includes('POST rpc/lessons_import')).toBe(true);
+    expect(text(screen)).toMatch(/1 new lessons added \(hidden\)/);
   });
   const byLabel = (l: string) => find(screen, n => n.attrs['aria-label'] === l)[0] as El;
   const setVal = (el: El, v: string) => { el.value = v; el.fire('input'); };
@@ -215,6 +220,56 @@ describe('admin screens', () => {
     find(screen, n => n.tag === 'button' && text(n).includes('Finish marking'))[0]!.click(); await settle();
     expect(apiSent.find(b => b.action === 'review-attempt')).toEqual({ attemptId: 'att1', marks: { w1: 3 }, action: 'review-attempt' });
     expect(flashes.some(f => /Marked: 100%/.test(f))).toBe(true);
+  });
+  const tabClick = async (label: string) => { tabBtn(label).click(); await settle(); };
+  const rpcBody = (name: string) => sent.filter(x => x.call === 'POST rpc/' + name).map(x => x.body);
+  it('lessons tab lists lessons with their status', async () => {
+    role = 'admin'; await cloud.getMe(true); env.go('onlineAdmin', { tab: 'lessons' }); await settle();
+    expect(text(screen)).toMatch(/Lessons \(1\)/); expect(text(screen)).toMatch(/Short vowels/); expect(text(screen)).toMatch(/unreviewed/); clean();
+  });
+  it('lesson editor: loads the live lesson, saves ONLY a draft, and keeps fields it does not show', async () => {
+    sent.length = 0; env.go('onlineAdmin', { tab: 'lessons', lessonId: 'l1' }); await settle();
+    expect(byLabel('Lesson title (English)').attrs.value).toBe('Short vowels'); expect(text(screen)).toMatch(/Live · version 2/); expect(text(screen)).toMatch(/Version history/); clean();
+    setVal(byLabel('Lesson title (English)'), 'Short vowels: fatha'); setVal(byLabel('Practice 1 option 2 English'), 'gate');
+    find(screen, n => n.tag === 'button' && text(n).includes('Save draft'))[0]!.click(); await settle();
+    const b = rpcBody('lesson_save_draft')[0]; expect(!!b).toBe(true); expect(b.p_id).toBe('l1');
+    expect(b.p_content.title).toEqual({ en: 'Short vowels: fatha', ar: 'الحركات القصيرة' }); expect(b.p_content.module).toBe('vowels'); expect(b.p_content.minutes).toBe(8);
+    expect(b.p_content.practice[0].options[1]).toEqual({ text: { en: 'gate', ar: 'باب' } }); expect(rpcBody('lesson_publish').length).toBe(0);
+  });
+  it('lesson editor: refuses an invalid lesson and sends nothing', async () => {
+    sent.length = 0; env.go('onlineAdmin', { tab: 'lessons', lessonId: 'l1' }); await settle();
+    setVal(byLabel('Lesson title (English)'), ''); setVal(byLabel('Lesson title (Arabic)'), '');
+    find(screen, n => n.tag === 'button' && text(n).includes('Save draft'))[0]!.click(); await settle();
+    expect(text(screen)).toMatch(/Give the lesson a title/); expect(rpcBody('lesson_save_draft').length).toBe(0);
+  });
+  it('lesson editor: submit for review saves the draft first, then submits', async () => {
+    sent.length = 0; env.go('onlineAdmin', { tab: 'lessons', lessonId: 'l1' }); await settle();
+    find(screen, n => n.tag === 'button' && text(n).includes('Submit for review'))[0]!.click(); await settle();
+    expect(sent.map(x => x.call).filter(c => c.startsWith('POST rpc/'))).toEqual(['POST rpc/lesson_save_draft', 'POST rpc/lesson_submit_review']);
+  });
+  it('lesson editor: an administrator can publish (draft, then publish, marked reviewed)', async () => {
+    sent.length = 0; env.go('onlineAdmin', { tab: 'lessons', lessonId: 'l1' }); await settle();
+    setVal(byLabel('Publish note'), 'Fixed the vowel names');
+    find(screen, n => n.tag === 'button' && text(n).includes('Publish now'))[0]!.click(); await settle();
+    expect(sent.map(x => x.call).filter(c => c.startsWith('POST rpc/'))).toEqual(['POST rpc/lesson_save_draft', 'POST rpc/lesson_publish']);
+    expect(rpcBody('lesson_save_draft')[0].p_content.review).toBe('reviewed'); expect(rpcBody('lesson_publish')[0]).toEqual({ p_id: 'l1', p_note: 'Fixed the vowel names' });
+  });
+  it('lesson editor: a content editor cannot publish, and preview shows the lesson as learners see it', async () => {
+    role = 'content_editor'; await cloud.getMe(true); env.go('onlineAdmin', { tab: 'lessons', lessonId: 'l1' }); await settle();
+    expect(find(screen, n => n.tag === 'button' && text(n).includes('Publish now')).length).toBe(0); expect(text(screen)).toMatch(/Only an administrator can publish/);
+    find(screen, n => n.tag === 'button' && text(n).includes('Preview'))[0]!.click(); await settle();
+    expect(text(screen)).toMatch(/This is how learners will see the lesson/); expect(text(screen)).toMatch(/A short vowel\./); clean();
+  });
+  it('lesson editor: history can bring an older version back into the draft', async () => {
+    sent.length = 0; find(screen, n => n.tag === 'button' && text(n).includes('Load into draft'))[1]!.click(); await settle();
+    expect(rpcBody('lesson_restore')[0]).toEqual({ p_id: 'l1', p_version: 1 });
+  });
+  it('new lesson: creates it hidden and places it in the chosen level', async () => {
+    sent.length = 0; env.go('onlineAdmin', { tab: 'lessons', lessonId: 'new' }); await settle();
+    setVal(byLabel('Lesson title (English)'), 'Greetings'); expect(byLabel('Lesson id').value).toBe('greetings');
+    find(screen, n => n.tag === 'button' && text(n).includes('Create lesson'))[0]!.click(); await settle();
+    expect(rpcBody('lesson_create')[0].p_id).toBe('greetings'); expect(rpcBody('lesson_create')[0].p_content.title.en).toBe('Greetings');
+    const li = sent.find(x => x.call === 'POST level_items')!; expect(li.body.id).toBe('greetings'); expect(li.body.type).toBe('lesson');
   });
   it('a teacher sees only Access, Students and Marking', async () => {
     role = 'teacher'; await cloud.getMe(true); env.go('onlineAdmin', {}); await settle();
