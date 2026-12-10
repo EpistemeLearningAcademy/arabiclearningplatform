@@ -30,11 +30,12 @@ describe('admin helpers', () => {
   it('chunks, builds grant ids and summarises progress', () => {
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]); expect(grantId('user', 'abc')).toBe('user_abc');
     expect(summarizeProgress({ data: { lessons: { a: {}, b: {} }, secondsTotal: 90, streak: { count: 3 }, assessments: { q: { passed: true }, r: { passed: false } } }, updated_at: '2026-12-05T10:00:00Z' }))
-      .toEqual({ lessons: 2, seconds: 90, streak: 3, passed: 1, lastMs: Date.parse('2026-12-05T10:00:00Z') });
-    expect(summarizeProgress(null)).toEqual({ lessons: 0, seconds: 0, streak: 0, passed: 0, lastMs: 0 });
+      .toEqual({ lessons: 2, seconds: 90, streak: 3, passed: 1, failed: [], lastMs: Date.parse('2026-12-05T10:00:00Z') });
+    expect(summarizeProgress(null)).toEqual({ lessons: 0, seconds: 0, streak: 0, passed: 0, failed: [], lastMs: 0 });
+    expect(summarizeProgress({ data: { assessments: { a: { attempts: 3, passed: false }, b: { attempts: 0, passed: false }, c: { attempts: 1, passed: true } } } }).failed).toEqual(['a']);
   });
   it('limits what each staff role can open and edit', () => {
-    expect(TABS.teacher).toEqual(['access', 'students']); expect(isStaff('student')).toBe(false); expect(isStaff('admin')).toBe(true);
+    expect(TABS.teacher).toEqual(['access', 'students', 'marking']); expect(isStaff('student')).toBe(false); expect(isStaff('admin')).toBe(true);
     expect(canEdit('teacher', 'settings')).toBe(false); expect(canEdit('teacher', 'grants')).toBe(true); expect(canEdit('content_editor', 'content')).toBe(true); expect(canEdit('teacher', 'content')).toBe(false);
     expect(canEdit('content_editor', 'grants')).toBe(false);
   });

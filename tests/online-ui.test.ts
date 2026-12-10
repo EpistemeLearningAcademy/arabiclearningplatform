@@ -25,7 +25,7 @@ const store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; }, removeItem: (k: string) => { delete store[k]; } };
 
 // ---- pretend Supabase
-const calls: string[] = []; const restCalls: string[] = []; const sent: { call: string; body: any }[] = []; let failNext = ''; let role = 'student';
+const calls: string[] = []; const restCalls: string[] = []; const sent: { call: string; body: any }[] = []; const apiSent: any[] = []; let failNext = ''; let role = 'student';
 const status = () => ({ access: { allowed: true, reason: null }, currentLevelId: 'a1', progress: { lessonsCompleted: 0, activitiesCompleted: 0, secondsTotal: 0, streak: { last: '', count: 0 } },
   levels: [{ id: 'a1', order: 1, title: 'Level One', allowed: true, unlocked: true, complete: false, items: [
     { id: 'l1', type: 'lesson', title: 'First lesson', mandatory: true, assessmentId: null, state: 'open', attempts: 0, bestPct: null, passed: false },
@@ -38,6 +38,10 @@ const status = () => ({ access: { allowed: true, reason: null }, currentLevelId:
   if (url.includes('/auth/v1/logout')) return reply(204, {});
   if (url.includes('/rest/v1/')) {
     const path = url.split('/rest/v1/')[1]!; restCalls.push((init.method || 'GET') + ' ' + path.split('?')[0]); sent.push({ call: (init.method || 'GET') + ' ' + path.split('?')[0], body });
+    if (path.startsWith('attempts?status=eq.pending_review')) return reply(200, [{ id: 'att1', user_id: 's1', assessment_id: 'wq', attempt_no: 1, updated_at: '2026-12-05T10:00:00Z' }]);
+    if (path.startsWith('attempts?id=eq.att1')) return reply(200, [{ id: 'att1', user_id: 's1', assessment_id: 'wq', attempt_no: 1, status: 'pending_review', data: { answers: { w1: 'عائلتي كبيرة' }, perQuestion: { q1: { earned: 1, max: 1, correct: true }, w1: { earned: 0, max: 4, correct: null, pending: true } } } }]);
+    if (path.startsWith('assessments?select=id,title&id=in')) return reply(200, [{ id: 'wq', title: 'Writing quiz' }]);
+    if (path.startsWith('assessments?id=eq.wq')) return reply(200, [{ id: 'wq', title: 'Writing quiz', pass_mark: 70, questions: [{ id: 'q1', type: 'mcq' }, { id: 'w1', type: 'writing', prompt: 'Write about your family', marks: 4 }] }]);
     if (path.startsWith('attempts')) return reply(200, []);
     if (path.startsWith('assessment_keys?') && (init.method || 'GET') === 'GET') return reply(200, [{ answers: { q1: { correct: 'a', explanation: 'Book.' } } }]);
     if (path.startsWith('assessments?id=eq.qz1')) return reply(200, [{ id: 'qz1', title: 'Vowels quiz', pass_mark: 80, max_attempts: 3, cooldown_minutes: 0, time_limit_sec: 0, reveal: 'after_pass', published: false, questions: [{ id: 'q1', type: 'mcq', prompt: 'What is kitab?', marks: 1, options: [{ id: 'a', text: 'book' }, { id: 'b', text: 'door' }] }] }]);
@@ -46,7 +50,7 @@ const status = () => ({ access: { allowed: true, reason: null }, currentLevelId:
     if (path.startsWith('profiles?')) return reply(200, [{ id: 's1', full_name: 'Amina Yusuf', email: 'amina@x.co', role: 'student', class_id: 'jss-1', active: true }]);
     if (path.startsWith('app_settings')) return reply(200, [{ value: { enabled: false, mode: 'restricted' } }]);
     if (path.startsWith('access_grants') && (init.method || 'GET') === 'GET') return reply(200, [{ id: 'user_s1', kind: 'user', target_id: 's1', level_ids: ['*'], revoked: false }]);
-    if (path.startsWith('progress')) return reply(200, [{ user_id: 's1', data: { lessons: { a: {} }, secondsTotal: 120, streak: { count: 2 }, assessments: {} }, updated_at: '2026-12-05T10:00:00Z' }]);
+    if (path.startsWith('progress')) return reply(200, [{ user_id: 's1', data: { lessons: { a: {} }, secondsTotal: 120, streak: { count: 2 }, assessments: { quiz: { attempts: 3, passed: false, bestPct: 40 } } }, updated_at: '2026-12-05T10:00:00Z' }]);
     if (path.startsWith('levels?select')) return reply(200, [{ id: 'beginner', title: 'Beginner', sort_order: 1, published: false, level_items: [{ id: 'l1', type: 'lesson', title: 'Short vowels', position: 1 }] }]);
     if (path.startsWith('lessons?select')) return reply(200, [{ id: 'l1', published: false, review: 'unreviewed' }]);
     return reply(204, null);
@@ -54,6 +58,7 @@ const status = () => ({ access: { allowed: true, reason: null }, currentLevelId:
   if (url.includes('/functions/v1/arabic')) {
     calls.push(body.action);
     if (failNext) { const f = failNext; failNext = ''; return reply(f === '401' ? 401 : 403, { error: 'Complete the earlier lessons first.' }); }
+    if (body.action === 'review-attempt' || body.action === 'reset-assessment') { apiSent.push(body); return reply(200, { ok: true, pct: 100, passed: true }); }
     if (body.action === 'status') return reply(200, status());
     if (body.action === 'get-lesson') return reply(200, { state: 'open', minSeconds: 60, startedMs: Date.now(), nowMs: Date.now(), lesson: { title: { en: 'First lesson', ar: 'الدرس الأول' }, minutes: 3,
       objectives: [{ en: 'Read a word' }], explanation: [{ en: 'Arabic reads right to left.' }], examples: [{ ar: 'كِتَاب', tr: 'kitāb', en: 'book' }],
@@ -194,8 +199,25 @@ describe('admin screens', () => {
     find(screen, n => n.tag === 'button' && text(n).includes('Tap again to confirm'))[0]!.click(); await settle();
     expect(sent.map(x => x.call).filter(c => /^(DELETE|PATCH)/.test(c))).toEqual(['DELETE level_items', 'PATCH levels', 'DELETE assessments']);
   });
-  it('a teacher sees only Access and Students', async () => {
+  it('students tab offers fresh attempts to a learner who failed a quiz', async () => {
+    env.go('onlineAdmin', { tab: 'students' }); await settle(); expect(text(screen)).toMatch(/Not passed: quiz/);
+    find(screen, n => n.tag === 'button' && text(n).includes('Give fresh attempts'))[0]!.click(); await settle();
+    expect(apiSent.find(b => b.action === 'reset-assessment')).toEqual({ uid: 's1', assessmentId: 'quiz', action: 'reset-assessment' });
+  });
+  it('marking: lists waiting attempts, refuses missing marks, previews the result and sends the marks', async () => {
+    env.go('onlineAdmin', { tab: 'marking' }); await settle();
+    expect(text(screen)).toMatch(/Waiting to be marked \(1\)/); expect(text(screen)).toMatch(/Amina Yusuf/); expect(text(screen)).toMatch(/Writing quiz/); clean();
+    find(screen, n => n.tag === 'button' && text(n).includes('Mark') && !text(n).includes('Marking'))[0]!.click(); await settle();
+    expect(text(screen)).toMatch(/عائلتي كبيرة/); expect(text(screen)).toMatch(/Write about your family/); expect(text(screen)).toMatch(/enter every mark/); clean();
+    find(screen, n => n.tag === 'button' && text(n).includes('Finish marking'))[0]!.click(); await settle();
+    expect(text(screen)).toMatch(/enter a mark from 0 to 4/); expect(apiSent.filter(b => b.action === 'review-attempt').length).toBe(0);
+    setVal(byLabel('Marks for question 1'), '3'); expect(text(screen)).toMatch(/4 of 5 = 80%/); expect(text(screen)).toMatch(/PASS/);
+    find(screen, n => n.tag === 'button' && text(n).includes('Finish marking'))[0]!.click(); await settle();
+    expect(apiSent.find(b => b.action === 'review-attempt')).toEqual({ attemptId: 'att1', marks: { w1: 3 }, action: 'review-attempt' });
+    expect(flashes.some(f => /Marked: 100%/.test(f))).toBe(true);
+  });
+  it('a teacher sees only Access, Students and Marking', async () => {
     role = 'teacher'; await cloud.getMe(true); env.go('onlineAdmin', {}); await settle();
-    expect(tabBtn('Access')).toBeTruthy(); expect(tabBtn('Students')).toBeTruthy(); expect(find(screen, n => n.tag === 'button' && n.attrs.role === 'tab').length).toBe(2);
+    expect(tabBtn('Access')).toBeTruthy(); expect(tabBtn('Students')).toBeTruthy(); expect(find(screen, n => n.tag === 'button' && n.attrs.role === 'tab').length).toBe(3);
   });
 });
