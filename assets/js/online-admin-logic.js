@@ -35,11 +35,12 @@ export function buildImport(lessons) {
 /** One-line summary of a learner's progress row. */
 export function summarizeProgress(row) {
   const d = (row && row.data) || {};
+  const asm = Object.entries(d.assessments || {});
   return { lessons: Object.keys(d.lessons || {}).length, seconds: Number(d.secondsTotal || 0), streak: (d.streak && d.streak.count) || 0,
-    passed: Object.values(d.assessments || {}).filter(a => a && a.passed).length, lastMs: row && row.updated_at ? Date.parse(row.updated_at) : 0 };
+    passed: asm.filter(([, a]) => a && a.passed).length, failed: asm.filter(([, a]) => a && !a.passed && a.attempts > 0).map(([id]) => id), lastMs: row && row.updated_at ? Date.parse(row.updated_at) : 0 };
 }
 
 /** What each staff role may open. */
-export const TABS = { admin: ["access", "students", "content", "quizzes", "import"], teacher: ["access", "students"], content_editor: ["content", "quizzes", "import"] };
+export const TABS = { admin: ["access", "students", "marking", "content", "quizzes", "import"], teacher: ["access", "students", "marking"], content_editor: ["content", "quizzes", "import"] };
 export const isStaff = role => Object.prototype.hasOwnProperty.call(TABS, role);
 export const canEdit = (role, what) => (what === "settings" || what === "profiles") ? role === "admin" : what === "grants" ? role === "admin" || role === "teacher" : role === "admin" || role === "content_editor";

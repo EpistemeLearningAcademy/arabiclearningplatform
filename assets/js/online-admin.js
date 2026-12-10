@@ -5,6 +5,7 @@ import { rest, getMe, api, signOut, currentSession, CloudError } from "./cloud.j
 import { TABS, canEdit, buildImport, grantId, chunk, summarizeProgress } from "./online-admin-logic.js";
 import { formatStudyTime, fill } from "./online-logic.js";
 import { initQuizTab } from "./online-quiz-admin.js";
+import { initMarkingTab } from "./online-marking-admin.js";
 
 export function initAdmin(env) {
   const { h, btn, shell, go, flash, langToggle } = env;
@@ -29,7 +30,7 @@ export function initAdmin(env) {
     const allowed = TABS[me && me.role]; if (!allowed) return go("onlineHome");
     const tab = allowed.includes((env.ctx() || {}).tab) ? env.ctx().tab : allowed[0];
     const box = h("div", {}, h("p", { class: "muted", role: "status" }, "Loading…"));
-    const label = { access: "Access", students: "Students", content: "Content", quizzes: "Quizzes", import: "Import" };
+    const label = { access: "Access", students: "Students", content: "Content", quizzes: "Quizzes", marking: "Marking", import: "Import" };
     shell([h("div", { class: "row sb" }, h("small", { class: "muted", dir: "ltr" }, `${me.email || ""} · ${me.role}`), btn("Sign out", async () => { await signOut(); go(env.hasProfile() ? "home" : "profiles"); })),
       h("div", { class: "row sb" }, h("h1", {}, "Online course admin"), langToggle()),
       h("div", { class: "row", role: "tablist" }, allowed.map(k => h("button", { type: "button", role: "tab", "aria-selected": k === tab ? "true" : "false", "aria-current": k === tab ? "page" : null, class: k === tab ? "primary" : "", onclick: () => go("onlineAdmin", { tab: k }) }, label[k]))),
@@ -100,6 +101,7 @@ export function initAdmin(env) {
         return card(h("div", { class: "row sb" }, h("strong", {}, p.full_name || "(no name)"), h("span", { class: "row" }, pill(p.role), p.class_id ? pill("class " + p.class_id) : null, p.active ? null : pill("inactive"))),
           h("small", { class: "muted", dir: "ltr" }, p.email || ""),
           p.role === "student" ? h("p", {}, `${s.lessons} lessons · ${formatStudyTime(s.seconds)} · ${s.passed} assessments passed · last active ${when(s.lastMs)}`) : null,
+          p.role === "student" && canEdit(me.role, "grants") ? s.failed.map(id => h("div", { class: "row sb" }, h("small", { class: "muted" }, `Not passed: ${id}`), btn("Give fresh attempts", () => act(() => api("reset-assessment", { uid: p.id, assessmentId: id }), "students", "Attempts reset.")))) : null,
           h("div", { class: "row" }, p.role === "student" && canEdit(me.role, "grants") ? (has ? btn("Revoke access", () => act(() => rest(`access_grants?id=eq.${q("user_" + p.id)}`, { method: "PATCH", body: { revoked: true, updated_at: now() }, prefer: "return=minimal" }), "students", "Access revoked.")) :
             btn("Give access", () => act(() => rest("access_grants?on_conflict=id", { method: "POST", body: { id: "user_" + p.id, kind: "user", target_id: p.id, level_ids: ["*"], revoked: false, updated_at: now() }, prefer: "resolution=merge-duplicates,return=minimal" }), "students", "Access given."), "gold")) : null,
             canEdit(me.role, "profiles") ? btn("Edit account", edit) : null), editor);
@@ -158,6 +160,7 @@ export function initAdmin(env) {
   }
 
   const quizzes = initQuizTab({ env, h, btn, go, flash, live, card, pill, q, fail });
-  const tabs = { access, students, content, quizzes, import: importer };
+  const marking = initMarkingTab({ env, h, btn, go, flash, live, card, pill, fail });
+  const tabs = { access, students, marking, content, quizzes, import: importer };
   return { onlineAdmin };
 }
