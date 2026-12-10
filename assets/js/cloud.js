@@ -88,3 +88,6 @@ export async function getMe(force = false) {
   const me = rows && rows[0] ? rows[0] : null;
   meCache = { token: s.email, me }; return me;
 }
+
+/** Calls a database function (PostgREST /rpc). The function itself checks the caller's role. */
+export const rpc = (fn, args = {}) => rest(`rpc/${fn}`, { method: "POST", body: args });

@@ -1,11 +1,12 @@
 // Admin / teacher screens for the online course: who has access, students, content publishing, lesson import.
 // Staff only. The database enforces this too (row level security), so these screens cannot be used to bypass anything.
 // English only for now (the learner screens are bilingual).
-import { rest, getMe, api, signOut, currentSession, CloudError } from "./cloud.js";
+import { rest, rpc, getMe, api, signOut, currentSession, CloudError } from "./cloud.js";
 import { TABS, canEdit, buildImport, grantId, chunk, summarizeProgress } from "./online-admin-logic.js";
 import { formatStudyTime, fill } from "./online-logic.js";
 import { initQuizTab } from "./online-quiz-admin.js";
 import { initMarkingTab } from "./online-marking-admin.js";
+import { initLessonTab } from "./online-lesson-admin.js";
 
 export function initAdmin(env) {
   const { h, btn, shell, go, flash, langToggle } = env;
@@ -13,7 +14,7 @@ export function initAdmin(env) {
   const live = n => n === seq && env.view() === "onlineAdmin";
   const now = () => new Date().toISOString();
   const q = v => encodeURIComponent(v);
-  const say = e => (e instanceof CloudError ? (e.code === "network" ? "No internet connection." : e.code === "denied" ? "Your role is not allowed to do this." : /duplicate key/i.test(e.message) ? "That id is already used. Choose a different one." : e.message) : "Something went wrong.");
+  const say = e => (e instanceof CloudError ? (e.code === "network" ? "No internet connection." : e.code === "denied" ? "Your role is not allowed to do this." : /duplicate key/i.test(e.message) ? "That id is already used. Choose a different one." : /Could not find the function|schema cache/i.test(e.message) ? "The database needs its latest update: run 0004_lesson_workflow.sql in the Supabase SQL Editor (see docs/supabase-setup.md)." : /^not allowed$/i.test(e.message) ? "Your role is not allowed to do this." : e.message) : "Something went wrong.");
   const fail = e => { if (e instanceof CloudError && e.code === "signin") return go("onlineLogin", { mode: "signin" }); flash(say(e)); };
   const card = (...k) => h("section", { class: "card" }, ...k);
   const pill = (s, cls = "badge") => h("span", { class: cls }, s);
@@ -30,7 +31,7 @@ export function initAdmin(env) {
     const allowed = TABS[me && me.role]; if (!allowed) return go("onlineHome");
     const tab = allowed.includes((env.ctx() || {}).tab) ? env.ctx().tab : allowed[0];
     const box = h("div", {}, h("p", { class: "muted", role: "status" }, "Loading…"));
-    const label = { access: "Access", students: "Students", content: "Content", quizzes: "Quizzes", marking: "Marking", import: "Import" };
+    const label = { access: "Access", students: "Students", content: "Content", quizzes: "Quizzes", lessons: "Lessons", marking: "Marking", import: "Import" };
     shell([h("div", { class: "row sb" }, h("small", { class: "muted", dir: "ltr" }, `${me.email || ""} · ${me.role}`), btn("Sign out", async () => { await signOut(); go(env.hasProfile() ? "home" : "profiles"); })),
       h("div", { class: "row sb" }, h("h1", {}, "Online course admin"), langToggle()),
       h("div", { class: "row", role: "tablist" }, allowed.map(k => h("button", { type: "button", role: "tab", "aria-selected": k === tab ? "true" : "false", "aria-current": k === tab ? "page" : null, class: k === tab ? "primary" : "", onclick: () => go("onlineAdmin", { tab: k }) }, label[k]))),
@@ -116,10 +117,10 @@ export function initAdmin(env) {
   async function content(me, box, n) {
     const [levels, lessons] = await Promise.all([rest("levels?select=id,title,sort_order,published,level_items(id,type,title,position)&order=sort_order.asc"), rest("lessons?select=id,published,review:content->>review&limit=1000")]);
     if (!live(n)) return;
-    const les = new Map(lessons.map(l => [l.id, l])), edit = canEdit(me.role, "content");
-    const setLessons = (ids, published) => Promise.all(chunk(ids, 50).map(c => rest(`lessons?id=in.(${c.join(",")})`, { method: "PATCH", body: { published, updated_at: now() }, prefer: "return=minimal" })));
+    const les = new Map(lessons.map(l => [l.id, l])), edit = canEdit(me.role, "publish");
+    const setLessons = (ids, published) => Promise.all(chunk(ids, 50).map(c => rpc("lesson_set_visible", { p_ids: c, p_visible: published })));
     if (!levels.length) return fill(box, card(h("p", {}, "No course content yet. Open the Import tab to load the app's lessons into the online course.")));
-    fill(box, h("p", { class: "note" }, "Nothing reaches learners until its level AND its lessons are published. The built-in lessons are marked unreviewed: have an Arabic teacher check them first."),
+    fill(box, h("p", { class: "note" }, "Nothing reaches learners until its level AND its lessons are published. Only an administrator can publish. The built-in lessons are marked unreviewed: have an Arabic teacher check them first. Edit lesson text in the Lessons tab."),
       levels.map(l => {
         const items = [...l.level_items].filter(i => i.type === "lesson").sort((a, b) => a.position - b.position), ids = items.map(i => i.id);
         const pub = ids.filter(i => les.get(i) && les.get(i).published).length, unrev = ids.filter(i => { const r = les.get(i); return r && !r.published && r.review === "unreviewed"; }).length;
@@ -147,20 +148,22 @@ export function initAdmin(env) {
         await rest("levels?on_conflict=id", { method: "POST", body: r.levels, prefer: "resolution=merge-duplicates,return=minimal" });
         let done = 0; for (const c of chunk(r.items, 100)) { await rest("level_items?on_conflict=level_id,id", { method: "POST", body: c, prefer: "resolution=merge-duplicates,return=minimal" }); done += c.length; }
         log(`Course outline saved (${done} items). Saving lesson text…`);
-        done = 0; for (const c of chunk(r.lessons, 15)) { await rest("lessons?on_conflict=id", { method: "POST", body: c, prefer: "resolution=merge-duplicates,return=minimal" }); done += c.length; }
-        log(`Done: ${done} lessons saved. They are NOT published yet.`); out.append(btn("Go to Content", () => refresh("content"), "gold"));
+        const tot = { created: 0, drafted: 0, unchanged: 0 };
+        for (const c of chunk(r.lessons, 15)) { const x = await rpc("lessons_import", { p_rows: c }); for (const k of Object.keys(tot)) tot[k] += (x && x[k]) || 0; }
+        log(`Done: ${tot.created} new lessons added (hidden), ${tot.drafted} changed lessons saved as drafts to review in the Lessons tab, ${tot.unchanged} already up to date.`); out.append(btn("Go to Content", () => refresh("content"), "gold"));
       } catch (e) { out.append(h("p", { class: "note", role: "alert" }, "Stopped: " + say(e) + " You can run the import again safely.")); }
       run.disabled = false;
     });
     fill(box, card(h("h2", {}, "Import the app's lessons"),
       h("p", {}, `Found ${r.lessons.length} lessons: ` + (Object.entries(r.perLevel).map(([k, v]) => `${v} ${k}`).join(", ") || "none") + "."),
-      h("p", { class: "note" }, "New lessons are added unpublished and nothing reaches learners until you publish them in the Content tab. Running this again refreshes the lesson text from the app's built-in files but keeps your published settings."),
+      h("p", { class: "note" }, "New lessons are added hidden and nothing reaches learners until an administrator publishes them in the Content tab. Running this again never overwrites live text: any lesson that differs from the app's built-in copy becomes a draft you can review."),
       r.problems.length ? h("div", { class: "note", role: "alert" }, r.problems.map(p => h("p", {}, p))) : null,
       canEdit(me.role, "content") ? run : h("small", { class: "muted" }, "Your role cannot import."), out));
   }
 
   const quizzes = initQuizTab({ env, h, btn, go, flash, live, card, pill, q, fail });
   const marking = initMarkingTab({ env, h, btn, go, flash, live, card, pill, fail });
-  const tabs = { access, students, marking, content, quizzes, import: importer };
+  const lessonsTab = initLessonTab({ env, h, btn, go, flash, live, card, pill, q, fail });
+  const tabs = { access, students, marking, content, lessons: lessonsTab, quizzes, import: importer };
   return { onlineAdmin };
 }

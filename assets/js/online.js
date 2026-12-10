@@ -102,6 +102,18 @@ export function initOnline(env) {
     };
     draw(null); return wrap;
   }
+  /** The teaching part of a lesson (objectives, video, explanation, examples, practice, summary). Shared with the editor's preview. */
+  function lessonBody(L) {
+    return [
+        L.objectives && L.objectives.length ? [h("h3", {}, t("objectives")), h("ul", {}, L.objectives.map(o => h("li", {}, loc(o))))] : null,
+        L.video && L.video.url ? h("div", { class: "card" }, h("iframe", { src: L.video.url, title: L.video.title || "Video", style: "width:100%;aspect-ratio:16/9;border:0", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin" })) : null,
+        L.explanation && L.explanation.length ? [h("h3", {}, t("explanation")), L.explanation.map(p => h("p", {}, loc(p)))] : null,
+        L.examples && L.examples.length ? [h("h3", {}, t("examples")), h("div", { class: "grid", style: "grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" },
+          L.examples.map(e => h("div", { class: "card tile", style: "min-height:90px;margin:0" }, ar(e.ar, "big"), e.tr ? h("strong", { dir: "ltr" }, e.tr) : null, e.en ? h("small", { dir: "ltr" }, e.en) : null)))] : null,
+        L.practice && L.practice.length ? [h("h3", {}, t("on.practice")), h("p", { class: "note" }, t("on.practiceNote")), L.practice.map(practiceBlock)] : null,
+        L.summary ? [h("h3", {}, t("on.summary")), h("p", {}, loc(L.summary))] : null
+    ];
+  }
   async function onlineLesson() {
     if (!currentSession()) return go("onlineLogin", { mode: "signin" });
     const { levelId, itemId } = env.ctx(); const n = ++seq; loading("onlineLesson");
@@ -129,13 +141,7 @@ export function initOnline(env) {
       drawAction();
       shell([h("div", { class: "row sb" }, btn("← " + t("on.toCourse"), () => go("onlineHome")), langToggle()),
         h("h1", {}, text(L.title)), L.minutes ? h("span", { class: "badge" }, `${L.minutes} min`) : null,
-        L.objectives && L.objectives.length ? [h("h3", {}, t("objectives")), h("ul", {}, L.objectives.map(o => h("li", {}, loc(o))))] : null,
-        L.video && L.video.url ? h("div", { class: "card" }, h("iframe", { src: L.video.url, title: L.video.title || "Video", style: "width:100%;aspect-ratio:16/9;border:0", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin" })) : null,
-        L.explanation && L.explanation.length ? [h("h3", {}, t("explanation")), L.explanation.map(p => h("p", {}, loc(p)))] : null,
-        L.examples && L.examples.length ? [h("h3", {}, t("examples")), h("div", { class: "grid", style: "grid-template-columns:repeat(auto-fill,minmax(110px,1fr))" },
-          L.examples.map(e => h("div", { class: "card tile", style: "min-height:90px;margin:0" }, ar(e.ar, "big"), e.tr ? h("strong", { dir: "ltr" }, e.tr) : null, e.en ? h("small", { dir: "ltr" }, e.en) : null)))] : null,
-        L.practice && L.practice.length ? [h("h3", {}, t("on.practice")), h("p", { class: "note" }, t("on.practiceNote")), L.practice.map(practiceBlock)] : null,
-        L.summary ? [h("h3", {}, t("on.summary")), h("p", {}, loc(L.summary))] : null,
+        ...lessonBody(L),
         action, h("div", { class: "row sb", style: "margin-top:1rem" }, nav.prev ? btn("← " + t("prev"), () => go("onlineLesson", { levelId, itemId: nav.prev.id })) : h("span"), h("span"))]);
     } catch (e) { if (mine("onlineLesson", n)) failed(e, "onlineLesson"); }
   }
@@ -211,6 +217,6 @@ export function initOnline(env) {
       h("div", { class: "row" }, !res.passed && !res.pendingReview ? btn(t("on.tryAgain"), () => go("onlineQuiz", { assessmentId: start.assessmentId || env.ctx().assessmentId }), "gold") : null, btn(t("on.toCourse"), () => go("onlineHome"), "primary"))]);
   }
 
-  env.questionWidget = questionWidget;   // the quiz builder previews questions with the same widgets learners get
+  env.questionWidget = questionWidget; env.lessonBody = lessonBody;   // the quiz builder previews questions with the same widgets learners get
   return { onlineLogin, onlineHome, onlineLesson, onlineQuiz, ...initAdmin(env) };
 }
